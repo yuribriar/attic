@@ -22,6 +22,7 @@ COIN = "xyz:GOLD"
 DEX = "xyz"
 HL_URL = "https://api.hyperliquid.xyz/info"
 STATE_FILE = "state.json"
+CACHE_FILE = "candle_cache.json"
 
 TF_MS = {"5m": 300000, "15m": 900000, "1h": 3600000, "4h": 14400000}
 CACHE_LEN = {"5m": 720, "15m": 600, "1h": 500, "4h": 420}
@@ -750,12 +751,14 @@ class Engine:
         self.now = int(time.time() * 1000)
         self.last_req = 0.0
         self.s = None
+        self.cache = {}
+        self.cache_dirty = False
         self.spread = None
         self.fatal_notes = []
 
     # ---------------- state ----------------
     def new_state(self):
-        return dict(schema=SCHEMA_VERSION, created=self.now, cache={}, signals=[], history=[], seen=[],
+        return dict(schema=SCHEMA_VERSION, created=self.now, signals=[], history=[], seen=[],
                     zones=[], outbox=[], sent=[], cooldowns={}, daily_sent="", ver=0,
                     risk=dict(streak=0, pause_until=0, breaker_until=0, breaker_reset=0, pbreaker={}, last_loss_ts=0),
                     stats=dict(total=blank(), profiles={p: blank() for p in PROFILES}, setups={}, regimes={},
@@ -797,22 +800,48 @@ class Engine:
             self.fatal_notes.append("State corrupt and unrecoverable; started with fresh state.")
         self.s = self.new_state()
 
-    def save_state(self):
-        self.s["ver"] += 1
-        tmp = STATE_FILE + ".tmp"
-        data = json.dumps(self.s, indent=2)
-        data = re.sub(r"\[\n\s*(-?[\d.eE+-]+(?:,\n\s*-?[\d.eE+-]+)*)\n\s*\]",
+    @staticmethod
+    def dump(obj):
+        data = json.dumps(obj, indent=2)
+        return re.sub(r"\[\n\s*(-?[\d.eE+-]+(?:,\n\s*-?[\d.eE+-]+)*)\n\s*\]",
                       lambda m: "[" + re.sub(r",\n\s*", ", ", m.group(1)) + "]", data)
+
+    @staticmethod
+    def atomic_write(path, data, backup=False):
+        tmp = path + ".tmp"
         with open(tmp, "w") as f:
             f.write(data)
             f.flush()
             os.fsync(f.fileno())
-        if os.path.exists(STATE_FILE):
+        if backup and os.path.exists(path):
             try:
-                shutil.copyfile(STATE_FILE, STATE_FILE + ".bak")
+                shutil.copyfile(path, path + ".bak")
             except Exception as e:
                 log.warning("Backup failed: %s", e)
-        os.replace(tmp, STATE_FILE)
+        os.replace(tmp, path)
+
+    def save_state(self):
+        self.s["ver"] += 1
+        self.atomic_write(STATE_FILE, self.dump(self.s), backup=True)
+        if self.cache_dirty:
+            self.atomic_write(CACHE_FILE, self.dump(dict(schema=SCHEMA_VERSION, cache=self.cache)))
+            self.cache_dirty = False
+
+    def load_cache(self):
+        legacy = self.s.pop("cache", None)
+        try:
+            if os.path.exists(CACHE_FILE):
+                with open(CACHE_FILE, "r") as f:
+                    c = json.load(f)
+                if isinstance(c, dict) and isinstance(c.get("cache"), dict):
+                    self.cache = {k: v for k, v in c["cache"].items() if k in TF_MS and isinstance(v, list)}
+                    return
+                raise ValueError("bad structure")
+        except Exception as e:
+            log.error("Candle cache unreadable (%s); will refetch from Hyperliquid", e)
+        if isinstance(legacy, dict):
+            self.cache = {k: v for k, v in legacy.items() if k in TF_MS and isinstance(v, list)}
+            self.cache_dirty = True
 
     # ---------------- hyperliquid ----------------
     def hl_post(self, payload, tries=4):
@@ -859,7 +888,7 @@ class Engine:
 
     def fetch_tf(self, tf):
         ms = TF_MS[tf]
-        rows = self.s["cache"].get(tf, [])
+        rows = self.cache.get(tf, [])
         need = CACHE_LEN[tf]
         if rows and self.now - rows[-1][0] <= need * ms:
             start = rows[-1][0]
@@ -886,7 +915,8 @@ class Engine:
         out = [merged[k] for k in sorted(merged)][-need:]
         if data and bad / max(len(data), 1) > 0.05:
             raise RuntimeError(f"{tf}: {bad} invalid candles of {len(data)}")
-        self.s["cache"][tf] = out
+        self.cache[tf] = out
+        self.cache_dirty = True
         return out
 
     def check_quality(self, tf, rows):
@@ -919,7 +949,7 @@ class Engine:
             try:
                 rows = self.fetch_tf(tf)
             except Exception as e:
-                rows = self.s["cache"].get(tf, [])
+                rows = self.cache.get(tf, [])
                 reasons.append(f"{tf}: fetch failed ({e})")
             raw[tf] = rows
             q = self.check_quality(tf, rows)
@@ -1320,6 +1350,7 @@ class Engine:
     # ---------------- run ----------------
     def run(self):
         self.load_state()
+        self.load_cache()
         if self.s["run"]["started"] and not self.s["run"]["completed"]:
             log.warning("Previous run did not complete; continuing safely")
         self.s["run"] = dict(started=self.now, completed=0)
@@ -1328,7 +1359,7 @@ class Engine:
         self.flush()
         raw, reasons = self.update_data()
         self.save_state()
-        c5 = self.s["cache"].get("5m", [])
+        c5 = self.cache.get("5m", [])
         if c5:
             self.monitor(c5)
         self.save_state()
