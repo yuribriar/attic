@@ -1,2222 +1,1375 @@
 #!/usr/bin/env python3
-"""
-framework_signal_engine.py
-==========================
-Top-down framework signal engine (HTF map -> MTF confirmation -> LTF trigger) - GOLD (XAUUSD) only.
-Profiles: SWING (1d>4h>15m), INTRADAY (4h>1h>15m), SCALP (1h>15m>5m).
-
-Single file, scan-per-run (run it from an external scheduler every 5-15 min),
-closed-candle only, read-only decision support (NEVER places orders), alerts
-via Telegram.  Data: Hyperliquid public info API.
-
-Usage
------
-  python framework_signal_engine.py                      one full scan
-  python framework_signal_engine.py --dry-run            print signals, no Telegram / no state writes
-  python framework_signal_engine.py --symbol GOLD --profile SWING --explain
-  python framework_signal_engine.py --mtf-mode gate|bonus|off
-  python framework_signal_engine.py --learn-report       show what the engine has learned so far
-
-Self-learning (v2)
-------------------
-A trade is a WIN when the TP is hit before the SL.  The engine learns from
-those outcomes, slowly and inside hard bounds:
-  * score-component weights  (SHADOW by default: learned, logged, compared, not used until LEARN_WEIGHTS=live)
-  * per-variant MIN_SCORE    (only ever raised above your MIN_SCORE, auto-relaxes back)
-  * per-symbol throttle      (needs a higher score + longer cooldown; auto-expires after 7 days)
-  * circuit breaker          (freezes learning, reverts weights, +5 score for 48h; auto-recovers)
-Env: LEARN_MODE=on|off  LEARN_WEIGHTS=shadow|live|off  LEARN_GUARDS=on|off
-"""
-from __future__ import annotations
-
-import argparse
-import copy
-import fcntl
+import hashlib
+import html
 import json
 import logging
 import math
 import os
+import random
+import re
+import shutil
 import sys
-import tempfile
-import threading
 import time
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional
 
-import requests
-
-# =============================================================================
-# CONFIG
-# =============================================================================
-
-
-def _env_str(name: str, default: str) -> str:
-    return os.environ.get(name, default).strip()
-
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float(os.environ.get(name, default))
-    except ValueError:
-        return float(default)
-
-
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int(float(os.environ.get(name, default)))
-    except ValueError:
-        return int(default)
-
-
-# --- infrastructure ---------------------------------------------------------
+# ============================================================================
+# CONFIGURATION
+# ============================================================================
+SCHEMA_VERSION = 1
+COIN = "xyz:GOLD"
+DEX = "xyz"
 HL_URL = "https://api.hyperliquid.xyz/info"
-HL_TIMEOUT_S = 12
-HL_MIN_INTERVAL_S = _env_float("HL_MIN_INTERVAL_S", 0.12)
-HL_WEIGHT_PER_MIN = _env_int("HL_WEIGHT_PER_MIN", 1000)  # HL limit is 1200/min/IP
-HL_RETRIES = 4
-SCAN_WORKERS = max(1, _env_int("SCAN_WORKERS", 4))
-STATE_FILE = _env_str("STATE_FILE", "state.json")
-CANDLE_CACHE_FILE = _env_str("CANDLE_CACHE_FILE", "candle_cache.json")
+STATE_FILE = "state.json"
 
-# --- modes / switches -------------------------------------------------------
-MTF_MODE = _env_str("MTF_MODE", "bonus").lower()  # "gate" | "bonus" | "off"
-VALID_MTF_MODES = ("gate", "bonus", "off")
-MIN_SCORE = _env_float("MIN_SCORE", 70.0)
-ALL_DIRECTIONS = ("LONG", "SHORT")
-DEFAULT_ENABLED_VARIANTS = "SWING,INTRADAY,SCALP"
+TF_MS = {"5m": 300000, "15m": 900000, "1h": 3600000, "4h": 14400000}
+CACHE_LEN = {"5m": 720, "15m": 600, "1h": 500, "4h": 420}
+MIN_BARS = {"5m": 200, "15m": 200, "1h": 220, "4h": 215}
+DAY_MS = 86400000
+ASIA_MS = 8 * 3600000
+SWING_N = 3
+DISP_BODY = 0.9
+DISP_RATIO = 0.55
 
-# --- self-learning switches ---------------------------------------------------
-LEARN_MODE = _env_str("LEARN_MODE", "on").lower()  # "on" | "off"  (master switch)
-LEARN_WEIGHTS = _env_str("LEARN_WEIGHTS", "shadow").lower()  # "shadow" | "live" | "off"
-LEARN_GUARDS = _env_str("LEARN_GUARDS", "on").lower()  # per-variant min score, symbol throttle, breaker: "on" | "off"
+FEE_BPS_ROUND_TRIP = 4.0
+FRONT_RUN_ATR = 0.10
+MIN_ENTRY_TP_ATR = 0.3
 
-# --- time frames ------------------------------------------------------------
-DAY_MS = 86_400_000
-TF_MS: dict[str, int] = {
-    "5m": 300_000,
-    "15m": 900_000,
-    "1h": 3_600_000,
-    "4h": 14_400_000,
-    "1d": DAY_MS,
+MAX_OPEN_TOTAL = 3
+DAILY_LOSS_R = 4.0
+SIGNAL_ZONE_TTL_MS = 6 * 3600000
+MIN_N_PROFILE = 30
+MIN_N_BUCKET = 15
+MIN_N_CALIB = 30
+SUMMARY_HOUR_UTC = 21
+
+PROFILES = {
+    "SCALP": dict(
+        htf="1h", mtf="15m", ltf="5m", sweep_window=40, mss_max_age=24, touch_bars=3,
+        max_dist=0.6, sl_buf=0.25, sl_buf_mtf=0.0, risk_min=0.8, risk_max=5.0,
+        min_rr=2.0, max_tp=16.0, tp_ltf=True, pend_min=30, hold_min=240,
+        cd_min=25, loss_cd_min=60, base_thr=68, leg_min=1.8, max_open=2),
+    "INTRADAY": dict(
+        htf="4h", mtf="1h", ltf="15m", sweep_window=40, mss_max_age=16, touch_bars=2,
+        max_dist=0.8, sl_buf=0.30, sl_buf_mtf=0.15, risk_min=0.9, risk_max=6.0,
+        min_rr=2.0, max_tp=22.0, tp_ltf=False, pend_min=120, hold_min=1440,
+        cd_min=90, loss_cd_min=180, base_thr=66, leg_min=1.8, max_open=2),
 }
-CANDLE_COUNTS: dict[str, int] = {"1d": 260, "4h": 260, "1h": 300, "15m": 300, "5m": 300}
+CLS_W = {"PD": 1.0, "AS": 0.9, "EQ": 0.95, "HTF": 0.9, "MTF": 0.75, "LTF": 0.5}
+MAJOR = {"PD", "AS", "EQ", "HTF", "MTF"}
 
-# --- profiles (HTF -> MTF -> LTF). Two-option slots become VARIANTS (none at present: 1 variant per profile). ---
-PROFILES: dict[str, dict[str, Any]] = {
-    "SWING": {"htf": ["1d"], "mtf": "4h", "ltf": ["15m"]},
-    "INTRADAY": {"htf": ["4h"], "mtf": "1h", "ltf": ["15m"]},
-    "SCALP": {"htf": ["1h"], "mtf": "15m", "ltf": ["5m"]},
-}
+CT, CO, CH, CL, CC, CV = range(6)
 
-# --- structure / strategy thresholds ----------------------------------------
-MIN_HISTORY = 30  # min candles on a frame, else "insufficient history"
-ATR_PERIOD = 14
-TREND_SWINGS = 2  # last N swing highs AND N swing lows must rise / fall
-SIG_ATR_MULT = 1.5  # significant swing: reaction >= 1.5 x ATR(14) on the HTF
-OTE_LO_RET = 0.618
-OTE_HI_RET = 0.786
-OTE_SWEET_RET = 0.705
-HTF_MSB_MAX_AGE = 60  # HTF bars: latest bullish MSB must be this recent
-ERL_FRESH_BARS = 20  # HTF bars: ERL "fresh" if the MSB is this recent
-HTF_TAP_BARS = 3  # HTF bars: "just tapped" window
-WATCH_NEAR_ATR = 1.5  # HTF ATRs: "near" a PD array (watching digest)
-OB_MAX_CANDLES = 3  # consecutive candles combined into one order block
-OB_MAX_BREAKS = 3
-BREAKER_MAX_OBS = 6
-MTF_TOUCH_BARS = 2
-MTF_MSS_LOOKBACK = 20
-MTF_COUNTER_MSB_BARS = 5
-MTF_ARRAY_LOOKBACK = 120
-LTF_LOOKBACK = 60  # LTF bars scanned for the sweep structure
-LTF_TRIGGER_MAX_AGE = 10  # LTF bars: MSS candle must be this recent
-ZONE_TOL_ATR = 0.25  # LTF ATRs tolerance for "inside zone"
-
-# --- risk plan --------------------------------------------------------------
-SL_ATR_BUFFER = 0.15  # x ATR(14, LTF)
-TP_MIN_R = 1.5  # TP = nearest internal-range level at >= this R (else exactly this R)
-MIN_ROOM_RR = 2.0  # entry filter: HTF range extreme must offer at least this R (not a target)
-ABS_MIN_RR = 1.5
-ENTRY_MAX_DIST_ATR = 1.5
-
-# --- score weights (sum == 100) ---------------------------------------------
-W_HTF_TREND = 15.0
-W_ZONE = 15.0
-W_OTE = 10.0
-W_STACKED = 5.0
-W_ERL = 5.0
-W_LTF_MSS = 15.0
-W_RR3 = 10.0
-W_MTF_B = 5.0
-W_MTF_C = 5.0
-W_MTF_D = 10.0
-W_MTF_E = 5.0
-W_MTF_TOTAL = W_MTF_B + W_MTF_C + W_MTF_D + W_MTF_E  # 25
-W_NON_MTF_TOTAL = W_HTF_TREND + W_ZONE + W_OTE + W_STACKED + W_ERL + W_LTF_MSS + W_RR3  # 75
-RR_BONUS_THRESHOLD = 3.0
-
-# --- lifecycle --------------------------------------------------------------
-FILL_EXPIRY_BARS = 16
-COOLDOWN_BARS = 6
-OPEN_STATES = ("PENDING_FILL", "ACTIVE", "TP1_HIT")  # TP1_HIT = legacy status from older state files; resolved as WIN on the next candle
-TERMINAL_STATES = ("WIN", "LOSS", "EXPIRED")
-
-# --- state retention / digests ----------------------------------------------
-RAW_LOG_MAX_RECORDS = 800
-RAW_LOG_MAX_DAYS = 21
-WATCH_DIGEST_EVERY_H = 4
-DAILY_SUMMARY_HOUR_UTC = _env_int("DAILY_SUMMARY_HOUR_UTC", 21)
-TRIGGERS_SEEN_DAYS = 7
-
-# --- learning parameters ------------------------------------------------------
-LEARN_LOG_MAX = 3000  # compact, never-time-pruned outcome log (separate from the 21-day raw log)
-LEARN_UPDATE_EVERY = 10  # run an update after this many NEW resolved trades
-LEARN_WINDOW = 120  # most recent resolved trades used for weight learning
-LEARN_MIN_SAMPLE = 30  # no weight change below this many trades in the window
-LEARN_MIN_SIDE = 10  # each component needs >= this many trades with it ON and with it OFF
-LEARN_PRIOR_K = 8  # shrinkage (pseudo-trades) toward the overall win rate
-LEARN_GAIN = 1.5  # 20pp win-rate lift -> target multiplier 1.30
-LEARN_STEP = 0.05  # max multiplier move per update
-LEARN_MULT_MIN, LEARN_MULT_MAX = 0.75, 1.30  # hard bounds on every weight multiplier
-LEARN_VARIANT_WINDOW, LEARN_VARIANT_MIN = 40, 20  # per-variant min-score adaptation
-LEARN_MIN_SCORE_MAX_RAISE = 15.0  # variant min score never exceeds MIN_SCORE + this
-LEARN_THROTTLE_WINDOW = 15  # symbol throttle: trailing trades ...
-LEARN_THROTTLE_MAX_AVG_R = -0.30  # ... with average R below this
-LEARN_THROTTLE_DAYS = 7  # throttles auto-expire (no permanent lockout)
-LEARN_THROTTLE_SCORE_BONUS = 10.0  # throttled symbol needs MIN_SCORE + this
-LEARN_THROTTLE_COOLDOWN_MULT = 3
-LEARN_BREAKER_WINDOW = 30  # breaker: last N trades ...
-LEARN_BREAKER_MAX_AVG_R = -0.30  # ... average R below this trips it
-LEARN_BREAKER_HOURS = 48  # auto-recovers after this long
-LEARN_BREAKER_MIN_NEW = 10  # after recovery, need this many new trades before it can re-trip
-LEARN_BREAKER_SCORE_BUMP = 5.0
-LEARN_PROMOTE_AUC_GAIN = 0.05  # report "ready to promote" when learned AUC beats live AUC by this
-LEARN_PROMOTE_MIN_N = 40
-
-# =============================================================================
-# INSTRUMENT REGISTRY
-# =============================================================================
+logging.basicConfig(level=logging.INFO, stream=sys.stdout,
+                    format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("gold")
 
 
-@dataclass(frozen=True)
-class Instrument:
-    id: str
-    label: str
-    asset_class: str
-    hl_coin: str
-    hl_dex: str
-    session: str
+# ============================================================================
+# UTILITIES
+# ============================================================================
+def utc_date(ms):
+    return datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).strftime("%Y-%m-%d")
 
 
-WATCHLIST: list[Instrument] = [
-    Instrument("XAUUSD", "GOLD", "metal", "xyz:GOLD", "xyz", "tradfi_ref"),
-]
-assert len(WATCHLIST) == 1 and WATCHLIST[0].id == "XAUUSD", "this engine is GOLD-only"
+def utc_hm(ms):
+    return datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).strftime("%H:%M")
 
 
-@dataclass(frozen=True)
-class Variant:
-    name: str
-    profile: str
-    htf: str
-    mtf: str
-    ltf: str
-
-    @property
-    def chain(self) -> str:
-        return f"{self.profile} {self.htf}→{self.mtf}→{self.ltf}"
+def clamp(x, lo, hi):
+    return max(lo, min(hi, x))
 
 
-def build_all_variants() -> dict[str, Variant]:
-    out: dict[str, Variant] = {}
-    for prof, cfg in PROFILES.items():
-        for htf in cfg["htf"]:
-            for ltf in cfg["ltf"]:
-                if len(cfg["htf"]) == 1 and len(cfg["ltf"]) == 1:
-                    name = prof
-                elif len(cfg["htf"]) == 1:
-                    name = f"{prof}-{ltf}"
-                else:
-                    name = f"{prof}-{htf}-{ltf}"
-                out[name] = Variant(name, prof, htf, cfg["mtf"], ltf)
+def fp(x):
+    return f"{x:.2f}"
+
+
+def mirror(c):
+    return [[x[CT], -x[CO], -x[CL], -x[CH], -x[CC], x[CV]] for x in c]
+
+
+def is_market_closed_window(ms):
+    dt = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc)
+    wd, h = dt.weekday(), dt.hour
+    return wd == 5 or (wd == 4 and h >= 22) or (wd == 6 and h < 22)
+
+
+# ============================================================================
+# INDICATORS
+# ============================================================================
+def ema(v, n):
+    out = [None] * len(v)
+    if len(v) < n:
+        return out
+    s = sum(v[:n]) / n
+    out[n - 1] = s
+    k = 2.0 / (n + 1)
+    for i in range(n, len(v)):
+        s = v[i] * k + s * (1 - k)
+        out[i] = s
     return out
 
 
-ALL_VARIANTS = build_all_variants()
-_VARIANT_LOOKUP = {k.lower(): v for k, v in ALL_VARIANTS.items()}
-
-
-def parse_enabled_variants(raw: str) -> list[Variant]:
-    out: list[Variant] = []
-    for tok in [t.strip() for t in raw.split(",") if t.strip()]:
-        v = _VARIANT_LOOKUP.get(tok.lower())
-        if v is None:
-            raise SystemExit(f"Unknown variant '{tok}'. Valid: {', '.join(ALL_VARIANTS)}")
-        if v not in out:
-            out.append(v)
-    if not out:
-        raise SystemExit("ENABLED_VARIANTS is empty")
+def calc_atr(c, n=14):
+    out = [None] * len(c)
+    if len(c) < n:
+        return out
+    tr = [c[0][CH] - c[0][CL]]
+    for i in range(1, len(c)):
+        pc = c[i - 1][CC]
+        tr.append(max(c[i][CH] - c[i][CL], abs(c[i][CH] - pc), abs(c[i][CL] - pc)))
+    a = sum(tr[:n]) / n
+    out[n - 1] = a
+    for i in range(n, len(c)):
+        a = (a * (n - 1) + tr[i]) / n
+        out[i] = a
     return out
 
 
-def parse_directions(raw: str) -> tuple[str, ...]:
-    toks = [t.strip().upper() for t in raw.split(",") if t.strip()]
-    bad = [t for t in toks if t not in ALL_DIRECTIONS]
-    if bad or not toks:
-        raise SystemExit(f"SIGNAL_DIRECTIONS invalid: {raw!r} (use LONG, SHORT or LONG,SHORT)")
-    return tuple(d for d in ALL_DIRECTIONS if d in toks)
-
-
-log = logging.getLogger("framework_engine")
-
-# =============================================================================
-# CANDLES / TIME HELPERS
-# =============================================================================
-
-
-@dataclass(frozen=True)
-class Candle:
-    t: int  # open time ms
-    o: float
-    h: float
-    l: float
-    c: float
-    v: float
-    T: int  # close time ms (as reported by the API)
-
-
-def candle_from_row(r: list[float]) -> Candle:
-    return Candle(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), int(r[6]))
-
-
-def candle_to_row(c: Candle) -> list[float]:
-    return [c.t, c.o, c.h, c.l, c.c, c.v, c.T]
-
-
-def sign_of(direction: str) -> int:
-    return 1 if direction == "LONG" else -1
-
-
-def flip(cs: list[Candle], s: int) -> list[Candle]:
-    """Map candles into 'long space'. s=+1 identity; s=-1 price inversion (mirror)."""
-    if s > 0:
-        return cs
-    return [Candle(c.t, -c.o, -c.l, -c.h, -c.c, c.v, c.T) for c in cs]
-
-
-def current_bar_open_ms(tf: str, now_ms: int) -> int:
-    ms = TF_MS[tf]
-    return (now_ms // ms) * ms
-
-
-def is_closed(c: Candle, tf: str, now_ms: int) -> bool:
-    """Closed candle: opened before the current bar AND the API close time is in the past."""
-    return c.t < current_bar_open_ms(tf, now_ms) and c.T < now_ms
-
-
-def is_stale(cs: list[Candle], tf: str, now_ms: int) -> bool:
-    """Stale feed: last closed candle older than 3 bars of that frame."""
-    if not cs:
-        return True
-    return now_ms - (cs[-1].t + TF_MS[tf]) > 3 * TF_MS[tf]
-
-
-def fmt_price(p: float) -> str:
-    a = abs(p)
-    if a >= 100:
-        dp = 2
-    elif a >= 10:
-        dp = 3
-    elif a >= 1:
-        dp = 4
-    elif a >= 0.1:
-        dp = 5
-    else:
-        dp = 6
-    return f"{p:,.{dp}f}"
-
-
-def cp(p: float) -> str:
-    """Copy-friendly price: no thousands separators, in a code span (tap to copy in Telegram)."""
-    return f"`{fmt_price(p).replace(',', '')}`"
-
-
-def fmt_ts(ms: int) -> str:
-    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
-
-
-# =============================================================================
-# HL CLIENT
-# =============================================================================
-
-
-class HyperliquidClient:
-    """Weighted rate limiter + retry/backoff around the Hyperliquid /info endpoint."""
-
-    def __init__(self) -> None:
-        self.session = requests.Session()
-        self._lock = threading.Lock()
-        self._last_call = 0.0
-        self._window: deque[tuple[float, int]] = deque()
-
-    def _throttle(self, weight: int) -> None:
-        with self._lock:
-            while True:
-                now = time.monotonic()
-                wait = self._last_call + HL_MIN_INTERVAL_S - now
-                if wait > 0:
-                    time.sleep(wait)
-                    now = time.monotonic()
-                while self._window and now - self._window[0][0] > 60:
-                    self._window.popleft()
-                used = sum(w for _, w in self._window)
-                if used + weight <= HL_WEIGHT_PER_MIN or not self._window:
-                    break
-                time.sleep(max(0.05, 60 - (now - self._window[0][0]) + 0.05))
-            self._last_call = time.monotonic()
-            self._window.append((self._last_call, weight))
-
-    def post(self, payload: dict, weight: int = 20) -> Any:
-        last_err: Optional[Exception] = None
-        for attempt in range(HL_RETRIES):
-            self._throttle(weight)
-            try:
-                r = self.session.post(HL_URL, json=payload, timeout=HL_TIMEOUT_S)
-                if r.status_code == 429:
-                    time.sleep(2.0 * (attempt + 1))
-                    last_err = RuntimeError("HTTP 429")
-                    continue
-                r.raise_for_status()
-                return r.json()
-            except (requests.RequestException, ValueError) as e:
-                last_err = e
-                time.sleep(min(8.0, 1.0 * (2 ** attempt)))
-        raise RuntimeError(f"HL request failed after {HL_RETRIES} attempts: {last_err}")
-
-    def meta_and_ctxs(self, dex: str) -> tuple[list[str], dict[str, float]]:
-        payload: dict[str, Any] = {"type": "metaAndAssetCtxs"}
-        if dex:
-            payload["dex"] = dex
-        data = self.post(payload, weight=20)
-        universe = data[0]["universe"]
-        ctxs = data[1]
-        names: list[str] = []
-        marks: dict[str, float] = {}
-        for u, ctx in zip(universe, ctxs):
-            names.append(u["name"])
-            try:
-                px = ctx.get("markPx") or ctx.get("midPx")
-                if px is not None:
-                    marks[u["name"]] = float(px)
-            except (TypeError, ValueError):
-                pass
-        return names, marks
-
-    def candles(self, coin: str, tf: str, start_ms: int, end_ms: int) -> list[list[float]]:
-        est = max(1, int((end_ms - start_ms) / TF_MS[tf]) + 1)
-        weight = 20 + min(5000, est) // 60
-        data = self.post(
-            {"type": "candleSnapshot", "req": {"coin": coin, "interval": tf, "startTime": int(start_ms), "endTime": int(end_ms)}},
-            weight=weight,
-        )
-        out = []
-        for x in data or []:
-            out.append([int(x["t"]), float(x["o"]), float(x["h"]), float(x["l"]), float(x["c"]), float(x["v"]), int(x["T"])])
-        out.sort(key=lambda r: r[0])
+def calc_rsi(cl, n=14):
+    out = [None] * len(cl)
+    if len(cl) <= n:
         return out
-
-    def candles_range(self, coin: str, tf: str, start_ms: int, end_ms: int) -> list[list[float]]:
-        """Paginated fetch (candleSnapshot returns at most ~5000 candles per call)."""
-        rows: dict[int, list[float]] = {}
-        cur = start_ms
-        for _ in range(40):
-            chunk = self.candles(coin, tf, cur, end_ms)
-            if not chunk:
-                break
-            for r in chunk:
-                rows[r[0]] = r
-            nxt = chunk[-1][0] + 1
-            if nxt <= cur or len(chunk) < 4000:
-                break
-            cur = nxt
-        return [rows[k] for k in sorted(rows)]
+    g = l = 0.0
+    for i in range(1, n + 1):
+        d = cl[i] - cl[i - 1]
+        g += max(d, 0)
+        l += max(-d, 0)
+    ag, al = g / n, l / n
+    out[n] = 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
+    for i in range(n + 1, len(cl)):
+        d = cl[i] - cl[i - 1]
+        ag = (ag * (n - 1) + max(d, 0)) / n
+        al = (al * (n - 1) + max(-d, 0)) / n
+        out[i] = 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
+    return out
 
 
-class CandleStore:
-    """Persistent candle cache (closed candles only), delta-fetch of new candles."""
-
-    def __init__(self, path: str) -> None:
-        self.path = path
-        self.data: dict[str, list[list[float]]] = {}
-        self._lock = threading.Lock()
-        self.load()
-
-    def load(self) -> None:
-        try:
-            with open(self.path, "r", encoding="utf-8") as f:
-                raw = json.load(f)
-            if isinstance(raw, dict):
-                self.data = {k: v for k, v in raw.items() if isinstance(v, list)}
-        except (OSError, ValueError):
-            self.data = {}
-
-    def save(self) -> None:
-        with self._lock:
-            _atomic_write_json(self.path, self.data)
-
-    def refresh(self, client: HyperliquidClient, coin: str, tf: str, now_ms: int) -> None:
-        key = f"{coin}|{tf}"
-        count = CANDLE_COUNTS[tf]
-        cached = self.data.get(key, [])
-        cur_open = current_bar_open_ms(tf, now_ms)
-        start = int(cached[-1][0]) if cached else cur_open - (count + 2) * TF_MS[tf]
-        raw = client.candles(coin, tf, start, now_ms)
-        merged = {int(r[0]): r for r in cached}
-        for r in raw:
-            if is_closed(candle_from_row(r), tf, now_ms):
-                merged[int(r[0])] = r
-        lst = [merged[k] for k in sorted(merged)][-count:]
-        self.data[key] = lst
-
-    def closed(self, coin: str, tf: str) -> list[Candle]:
-        return [candle_from_row(r) for r in self.data.get(f"{coin}|{tf}", [])]
-
-
-# =============================================================================
-# STATE
-# =============================================================================
-
-
-def _atomic_write_json(path: str, obj: Any) -> None:
-    d = os.path.dirname(os.path.abspath(path))
-    os.makedirs(d, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".tmp_", dir=d)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(obj, f, separators=(",", ":"))
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
-
-def new_bucket() -> dict[str, float]:
-    return {"signals": 0, "wins": 0, "losses": 0, "expired": 0, "gross_profit_r": 0.0, "gross_loss_r": 0.0, "sum_r": 0.0, "sum_hold_minutes": 0.0}
-
-
-BUCKET_GROUPS = ("by_symbol", "by_profile", "by_variant", "by_direction", "by_score_bucket", "by_alignment", "by_mtf_mode")
-
-DEFAULT_LEARN: dict[str, Any] = {
-    "log": [],  # compact outcome records (WIN/LOSS only)
-    "resolved_total": 0,  # monotonic counter (the log is capped, so len() is not usable)
-    "n_at_update": 0,
-    "weights": {"mult": {}, "ver": 0, "pending": {}, "updated_ms": 0},
-    "min_score": {},  # variant -> learned min score
-    "throttle": {},  # symbol -> {"until_ms", "avg_r"}
-    "throttle_n": {},  # symbol -> its resolved-trade count when last throttled (no re-throttle on stale trades)
-    "breaker": {"until_ms": 0, "n_at_trip": 0, "avg_r": 0.0},
-}
-
-STATE_SCHEMA = "gold_v1"  # bump => old state is backed up and reset on next load
-
-DEFAULT_STATE: dict[str, Any] = {
-    "version": 2,
-    "schema": STATE_SCHEMA,
-    "learn": copy.deepcopy(DEFAULT_LEARN),
-    "totals": new_bucket(),
-    "by_symbol": {},
-    "by_profile": {},
-    "by_variant": {},
-    "by_direction": {},
-    "by_score_bucket": {},
-    "by_alignment": {},
-    "by_mtf_mode": {},
-    "signals": [],  # Tier 2 bounded raw log (full records)
-    "cooldowns": {},
-    "last_eval": {},
-    "watching": {},
-    "triggers_seen": {},
-    "reported_skipped": [],
-    "last_digest_ts": 0,
-    "last_daily_summary": "",
-}
-
-SIGNAL_DEFAULTS: dict[str, Any] = {
-    "bars_waited": 0,
-    "filled_ms": None,
-    "closed_ms": None,
-    "result_r": None,
-    "tg_message_id": None,
-    "mtf_mode": "bonus",
-    "win_type": None,  # "TP" | "SL" | "EXPIRED"
-    "alt_score": None,  # score under the OTHER weight set (learned in shadow mode, defaults in live mode)
-    "weights_ver": 0,
-    "mtf_aligned": False,
-    "mtf_checks": {},
-    "direction": "LONG",
-    "variant": "",
-    "profile": "",
-    "asset_class": "crypto",
-}
-
-
-def _merge_defaults(default: Any, loaded: Any) -> Any:
-    if isinstance(default, dict) and isinstance(loaded, dict):
-        out = copy.deepcopy(default)
-        for k, v in loaded.items():
-            out[k] = _merge_defaults(default[k], v) if k in default else v
+def calc_adx(c, n=14):
+    N = len(c)
+    out = [None] * N
+    if N < 2 * n + 1:
         return out
-    return loaded
+    tr = [0.0] * N
+    pdm = [0.0] * N
+    ndm = [0.0] * N
+    for i in range(1, N):
+        up = c[i][CH] - c[i - 1][CH]
+        dn = c[i - 1][CL] - c[i][CL]
+        pdm[i] = up if (up > dn and up > 0) else 0.0
+        ndm[i] = dn if (dn > up and dn > 0) else 0.0
+        pc = c[i - 1][CC]
+        tr[i] = max(c[i][CH] - c[i][CL], abs(c[i][CH] - pc), abs(c[i][CL] - pc))
+    st, sp, sn = sum(tr[1:n + 1]), sum(pdm[1:n + 1]), sum(ndm[1:n + 1])
+    dx = [None] * N
+
+    def dxv():
+        if st <= 0:
+            return 0.0
+        pdi, ndi = 100 * sp / st, 100 * sn / st
+        return 0.0 if pdi + ndi == 0 else 100 * abs(pdi - ndi) / (pdi + ndi)
+
+    dx[n] = dxv()
+    for i in range(n + 1, N):
+        st = st - st / n + tr[i]
+        sp = sp - sp / n + pdm[i]
+        sn = sn - sn / n + ndm[i]
+        dx[i] = dxv()
+    a = sum(dx[n:2 * n]) / n
+    out[2 * n - 1] = a
+    for i in range(2 * n, N):
+        a = (a * (n - 1) + dx[i]) / n
+        out[i] = a
+    return out
 
 
-def _migrate_single_tp(r: dict) -> dict:
-    """Older state files stored tp1/tp2/tp3. The old TP1 is the single TP now; TP2/TP3 are dropped."""
-    if "tp1" in r:
-        r = dict(r)
-        r["tp"] = r.pop("tp1")
-        r["rr_tp"] = r.pop("rr_tp1", 0.0)
-        r["rr_room"] = r.pop("rr_tp2", 0.0)
-        for k in ("tp2", "tp3", "tp1_hit"):
-            r.pop(k, None)
-    return r
+def calc_vwap(c):
+    if not c:
+        return None
+    day = c[-1][CT] // DAY_MS * DAY_MS
+    pv = v = 0.0
+    for x in c:
+        if x[CT] >= day:
+            pv += (x[CH] + x[CL] + x[CC]) / 3.0 * x[CV]
+            v += x[CV]
+    return pv / v if v > 0 else None
 
 
-class StateStore:
-    """state.json with atomic writes + non-blocking fcntl file lock."""
+def rvol_at(c, i, n=20):
+    if i < n or i >= len(c):
+        return None
+    m = sum(x[CV] for x in c[i - n:i]) / n
+    return c[i][CV] / m if m > 0 else None
 
-    def __init__(self, path: str) -> None:
-        self.path = path
-        self.lock_path = path + ".lock"
-        self._fh = None
-        self.state: dict[str, Any] = copy.deepcopy(DEFAULT_STATE)
-        self._backup_raw: Optional[dict] = None  # old-schema state waiting to be backed up on the next save()
 
-    def acquire(self) -> bool:
-        os.makedirs(os.path.dirname(os.path.abspath(self.lock_path)), exist_ok=True)
-        fh = open(self.lock_path, "w")
-        try:
-            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            fh.close()
+def indicators(c):
+    cl = [x[CC] for x in c]
+    e21, e50, e200 = ema(cl, 21), ema(cl, 50), ema(cl, 200)
+    at, rs, ad = calc_atr(c), calc_rsi(cl), calc_adx(c)
+    vals = [a for a in at[-50:] if a]
+    ratio = at[-1] / (sum(vals) / len(vals)) if at[-1] and vals else None
+    rng20 = (max(x[CH] for x in c[-20:]) - min(x[CL] for x in c[-20:])) / at[-1] if at[-1] else None
+    return dict(close=cl[-1], e21=e21[-1], e50=e50[-1], e200=e200[-1], atr=at[-1],
+                rsi=rs[-1], adx=ad[-1], atr_ratio=ratio, rng20=rng20, vwap=calc_vwap(c))
+
+
+# ============================================================================
+# SMC STRUCTURE
+# ============================================================================
+class TFS:
+    def __init__(self, name, c):
+        self.name, self.c, self.n, self.ms = name, c, SWING_N, TF_MS[name]
+        self.T = [x[CT] for x in c]
+        self.O = [x[CO] for x in c]
+        self.H = [x[CH] for x in c]
+        self.L = [x[CL] for x in c]
+        self.C = [x[CC] for x in c]
+        self.V = [x[CV] for x in c]
+        self.atr = calc_atr(c)
+        self.sh, self.sl, self.events, self.trend = [], [], [], 0
+        self._scan()
+
+    def disp(self, j, d=1):
+        a = self.atr[j] if 0 <= j < len(self.atr) else None
+        if not a:
             return False
-        self._fh = fh
-        return True
+        body = (self.C[j] - self.O[j]) * d
+        rng = self.H[j] - self.L[j]
+        return rng > 0 and body >= DISP_BODY * a and body >= DISP_RATIO * rng
 
-    def release(self) -> None:
-        if self._fh is not None:
-            try:
-                fcntl.flock(self._fh, fcntl.LOCK_UN)
-            finally:
-                self._fh.close()
-                self._fh = None
+    def _scan(self):
+        n, N, H, L, C = self.n, len(self.c), self.H, self.L, self.C
+        ph, pl = set(), set()
+        for i in range(n, N - n):
+            if all(H[i] >= H[j] for j in range(i - n, i)) and all(H[i] > H[j] for j in range(i + 1, i + n + 1)):
+                ph.add(i)
+            if all(L[i] <= L[j] for j in range(i - n, i)) and all(L[i] < L[j] for j in range(i + 1, i + n + 1)):
+                pl.add(i)
+        hi = lo = None
+        hb = lb = True
+        trend = 0
+        for j in range(N):
+            p = j - n
+            if p in ph:
+                self.sh.append((p, H[p]))
+                hi, hb = (p, H[p]), False
+            if p in pl:
+                self.sl.append((p, L[p]))
+                lo, lb = (p, L[p]), False
+            if hi and not hb and C[j] > hi[1]:
+                typ = "BOS" if trend >= 0 else "CHOCH"
+                dsp = self.disp(j, 1) or self.disp(j - 1, 1)
+                if typ == "CHOCH" and dsp:
+                    typ = "MSS"
+                self.events.append(dict(idx=j, dir=1, type=typ, level=hi[1], lvl_idx=hi[0], disp=dsp))
+                trend, hb = 1, True
+            elif lo and not lb and C[j] < lo[1]:
+                typ = "BOS" if trend <= 0 else "CHOCH"
+                dsp = self.disp(j, -1) or self.disp(j - 1, -1)
+                if typ == "CHOCH" and dsp:
+                    typ = "MSS"
+                self.events.append(dict(idx=j, dir=-1, type=typ, level=lo[1], lvl_idx=lo[0], disp=dsp))
+                trend, lb = -1, True
+        self.trend = trend
 
-    def load(self) -> dict[str, Any]:
-        loaded: dict[str, Any] = {}
-        try:
-            with open(self.path, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-        except (OSError, ValueError):
-            loaded = {}
-        if isinstance(loaded, dict) and loaded and loaded.get("schema") != STATE_SCHEMA:
-            # pre-GOLD-only state (crypto symbols, old INTRA/MID/SWING names, learning from other variants): start clean, keep a backup
-            log.warning("state.json has an old schema - resetting (backup written on next save)")
-            self._backup_raw = loaded
-            loaded = {}
-        st = _merge_defaults(DEFAULT_STATE, loaded if isinstance(loaded, dict) else {})
-        for g in BUCKET_GROUPS:
-            st[g] = {k: _merge_defaults(new_bucket(), b) for k, b in st[g].items()}
-        st["signals"] = [{**SIGNAL_DEFAULTS, **_migrate_single_tp(r)} for r in st["signals"]]
-        self.state = st
+    def label(self):
+        if len(self.sh) >= 2 and len(self.sl) >= 2:
+            hh = self.sh[-1][1] > self.sh[-2][1]
+            hl = self.sl[-1][1] > self.sl[-2][1]
+            if hh and hl:
+                return 1
+            if not hh and not hl:
+                return -1
+        return 0
+
+    def swept_hi(self, price, since_ts):
+        for k in range(len(self.T) - 1, -1, -1):
+            if self.T[k] < since_ts:
+                break
+            if self.H[k] >= price:
+                return True
+        return False
+
+    def swept_lo(self, price, since_ts):
+        for k in range(len(self.T) - 1, -1, -1):
+            if self.T[k] < since_ts:
+                break
+            if self.L[k] <= price:
+                return True
+        return False
+
+
+def detect_zones(t, a, b):
+    a, b = max(a, 3), min(b, len(t.c) - 1)
+    H, L, O, C = t.H, t.L, t.O, t.C
+    zs = []
+    for i in range(max(a, 2), b + 1):
+        at = t.atr[i]
+        if at and L[i] > H[i - 2] and C[i - 1] > O[i - 1] and (L[i] - H[i - 2]) >= 0.15 * at:
+            zs.append(dict(type="FVG", lo=H[i - 2], hi=L[i], idx=i))
+    for d in range(a, b + 1):
+        if t.disp(d, 1):
+            for k in range(d - 1, max(d - 7, 0), -1):
+                if C[k] < O[k]:
+                    zs.append(dict(type="OB", lo=L[k], hi=H[k], idx=d))
+                    break
+            base, k = [], d - 1
+            while k >= max(d - 3, 0) and t.atr[k] and (H[k] - L[k]) <= 0.9 * t.atr[k]:
+                base.append(k)
+                k -= 1
+            if len(base) >= 2:
+                zs.append(dict(type="SD", lo=min(L[q] for q in base), hi=max(H[q] for q in base), idx=d))
+        if t.disp(d, -1):
+            for k in range(d - 1, max(d - 7, 0), -1):
+                if C[k] > O[k]:
+                    for q in range(d + 1, b + 1):
+                        if C[q] > H[k]:
+                            zs.append(dict(type="BRK", lo=L[k], hi=H[k], idx=q))
+                            break
+                    break
+    return zs
+
+
+def merge_zones(zs, atr):
+    out = list(zs)
+    for i in range(len(zs)):
+        for j in range(i + 1, len(zs)):
+            x, y = zs[i], zs[j]
+            if x["type"] == y["type"]:
+                continue
+            lo, hi = max(x["lo"], y["lo"]), min(x["hi"], y["hi"])
+            if hi - lo >= 0.1 * atr:
+                types = sorted({*x["type"].split("+"), *y["type"].split("+")})
+                out.append(dict(type="+".join(types), lo=lo, hi=hi, idx=max(x["idx"], y["idx"])))
+    return out
+
+
+def session_levels(c, now_ms):
+    day = now_ms // DAY_MS * DAY_MS
+    prev = day - DAY_MS
+
+    def rng(a, b):
+        xs = [x for x in c if a <= x[CT] < b]
+        return (min(x[CL] for x in xs), max(x[CH] for x in xs), len(xs)) if xs else None
+
+    out = {"lo": [], "hi": []}
+    pdr = rng(prev, day)
+    if pdr and pdr[2] >= 80:
+        out["lo"].append(dict(price=pdr[0], avail=day, cls="PD"))
+        out["hi"].append(dict(price=pdr[1], avail=day, cls="PD"))
+    asr, av = rng(day, day + ASIA_MS), day + ASIA_MS
+    if not (now_ms >= av and asr and asr[2] >= 28):
+        asr, av = rng(prev, prev + ASIA_MS), prev + ASIA_MS
+    if asr and asr[2] >= 28:
+        out["lo"].append(dict(price=asr[0], avail=av, cls="AS"))
+        out["hi"].append(dict(price=asr[1], avail=av, cls="AS"))
+    return out
+
+
+def zone_overlap(a_lo, a_hi, b_lo, b_hi):
+    ov = min(a_hi, b_hi) - max(a_lo, b_lo)
+    if ov <= 0:
+        return False
+    return ov >= 0.5 * min(max(a_hi - a_lo, 1e-9), max(b_hi - b_lo, 1e-9))
+
+
+# ============================================================================
+# ANALYZER (SMC state machine evaluated deterministically on closed candles)
+# ============================================================================
+class Analyzer:
+    def __init__(self, raw, now_ms, spread):
+        self.raw, self.now, self.spread = raw, now_ms, spread
+        self.ctx = {1: {tf: TFS(tf, raw[tf]) for tf in raw},
+                    -1: {tf: TFS(tf, mirror(raw[tf])) for tf in raw}}
+        self.ind = {tf: indicators(raw[tf]) for tf in raw}
+        self.sess = {1: session_levels(raw["15m"], now_ms), -1: session_levels(mirror(raw["15m"]), now_ms)}
+        self.vwap = {tf: self.ind[tf]["vwap"] for tf in raw}
+
+    def bias(self, tf):
+        t, i = self.ctx[1][tf], self.ind[tf]
+        s = 2 * t.trend + t.label()
+
+        def sg(a, b):
+            return 0 if a is None or b is None else (1 if a > b else -1 if a < b else 0)
+        s += sg(i["close"], i["e50"]) + sg(i["e21"], i["e50"]) + sg(i["e50"], i["e200"])
+        return 1 if s >= 3 else -1 if s <= -3 else 0
+
+    def regime(self, prof):
+        P = PROFILES[prof]
+        i, st = self.ind[P["mtf"]], self.ctx[1][P["mtf"]]
+        adx, ar, rg = i["adx"] or 0, i["atr_ratio"] or 1.0, i["rng20"] or 9.0
+        N = len(st.c)
+        up = i["e21"] is not None and i["e50"] is not None and i["e21"] > i["e50"] and i["close"] > i["e50"]
+        dn = i["e21"] is not None and i["e50"] is not None and i["e21"] < i["e50"] and i["close"] < i["e50"]
+        if any(e["idx"] >= N - 9 and e["type"] in ("CHOCH", "MSS") for e in st.events):
+            return "REVERSAL"
+        if adx >= 22 and up and st.trend >= 0:
+            return "BULL_TREND"
+        if adx >= 22 and dn and st.trend <= 0:
+            return "BEAR_TREND"
+        if ar >= 1.4:
+            return "VOL_EXPANSION"
+        if rg <= 4.0 and adx < 20:
+            return "CONSOLIDATION"
+        if ar <= 0.7:
+            return "VOL_CONTRACTION"
+        if adx < 20:
+            return "SIDEWAYS"
+        return "BULL_TREND" if up else "BEAR_TREND" if dn else "SIDEWAYS"
+
+    @staticmethod
+    def regime_adj(reg, d, stype):
+        cont = stype == "CONTINUATION"
+        td = {"BULL_TREND": 1, "BEAR_TREND": -1}.get(reg, 0)
+        if td:
+            if td == d:
+                return (-2, 7) if cont else (0, 5)
+            return 6, 1
+        if reg in ("SIDEWAYS", "CONSOLIDATION"):
+            return (8, 1) if cont else (3, 5)
+        if reg == "VOL_EXPANSION":
+            return 4, 2
+        if reg == "VOL_CONTRACTION":
+            return 3, 3
+        if reg == "REVERSAL":
+            return (4, 3) if cont else (-1, 6)
+        return 3, 2
+
+    def cost(self, atr, price):
+        sp = 0.08 * atr if self.spread is None else max(self.spread, 0.03 * atr)
+        return sp + price * FEE_BPS_ROUND_TRIP / 1e4 + 0.02 * atr
+
+    def sweep_levels(self, d, P):
+        cx, out = self.ctx[d], []
+        for key, cls, lim in ((P["ltf"], "LTF", 40), (P["mtf"], "MTF", 25), (P["htf"], "HTF", 15)):
+            t = cx[key]
+            sw = t.sl[-lim:]
+            a = t.atr[-1] or 0
+            for idx, pr in sw:
+                out.append(dict(price=pr, avail=t.T[idx + t.n] + t.ms, cls=cls))
+            for i in range(len(sw)):
+                for j in range(i + 1, len(sw)):
+                    if abs(sw[i][1] - sw[j][1]) <= 0.15 * a and sw[j][0] - sw[i][0] <= 60:
+                        av = max(t.T[sw[i][0] + t.n], t.T[sw[j][0] + t.n]) + t.ms
+                        out.append(dict(price=min(sw[i][1], sw[j][1]), avail=av, cls="EQ"))
+        return out + self.sess[d]["lo"]
+
+    def target_levels(self, d, P, entry):
+        cx, out = self.ctx[d], []
+        lt = cx[P["ltf"]]
+        for key, cls, lim in ((P["ltf"], "LTF", 40), (P["mtf"], "MTF", 25), (P["htf"], "HTF", 15)):
+            if cls == "LTF" and not P["tp_ltf"]:
+                continue
+            t = cx[key]
+            sw = t.sh[-lim:]
+            a = t.atr[-1] or 0
+            for idx, pr in sw:
+                if pr > entry and max(t.H[idx + 1:]) < pr:
+                    out.append(dict(price=pr, avail=t.T[idx + t.n] + t.ms, cls=cls))
+            for i in range(len(sw)):
+                for j in range(i + 1, len(sw)):
+                    if abs(sw[i][1] - sw[j][1]) <= 0.15 * a and sw[j][0] - sw[i][0] <= 60:
+                        pr = max(sw[i][1], sw[j][1])
+                        if pr > entry and max(t.H[sw[j][0] + 1:]) < pr:
+                            av = max(t.T[sw[i][0] + t.n], t.T[sw[j][0] + t.n]) + t.ms
+                            out.append(dict(price=pr, avail=av, cls="EQ"))
+        out += [x for x in self.sess[d]["hi"] if x["price"] > entry]
+        return sorted([x for x in out if not lt.swept_hi(x["price"], x["avail"])], key=lambda x: x["price"])
+
+    def poi_hit(self, d, P, ext, s_ts):
+        cx = self.ctx[d]
+        for key in (P["mtf"], P["htf"]):
+            t = cx[key]
+            a = t.atr[-1]
+            if not a:
+                continue
+            for z in detect_zones(t, len(t.c) - 80, len(t.c) - 1):
+                if t.T[z["idx"]] + t.ms > s_ts:
+                    continue
+                if any(t.C[k] < z["lo"] - 0.02 * a for k in range(z["idx"] + 1, len(t.c))):
+                    continue
+                if z["lo"] - 0.3 * a <= ext <= z["hi"] + 0.3 * a:
+                    return f"{key} {z['type']}"
+        return None
+
+    def find(self, prof, d):
+        P = PROFILES[prof]
+        cx, real = self.ctx[d], self.ctx[1]
+        t, mt, ht = cx[P["ltf"]], cx[P["mtf"]], cx[P["htf"]]
+        N = len(t.c)
+        Lx = N - 1
+        atr = t.atr[Lx]
+        if not atr or N < 60:
+            return None, "no_atr"
+        bias = self.bias(P["htf"]) * d
+        mtrend = real[P["mtf"]].trend * d
+        reg = self.regime(prof)
+        levels = self.sweep_levels(d, P)
+        cands = []
+        for s in range(max(3, Lx - P["sweep_window"]), Lx - 1):
+            a_s = t.atr[s]
+            if not a_s:
+                continue
+            for lv in levels:
+                if lv["avail"] > t.T[s]:
+                    continue
+                depth = lv["price"] - t.L[s]
+                if depth < 0.05 * a_s or depth > 2.5 * a_s:
+                    continue
+                if t.C[s] > lv["price"]:
+                    rb = s
+                elif t.C[s + 1] > lv["price"]:
+                    rb = s + 1
+                else:
+                    continue
+                ok, k = True, s - 1
+                while k >= 0 and t.T[k] >= lv["avail"]:
+                    if t.L[k] < lv["price"]:
+                        ok = False
+                        break
+                    k -= 1
+                if not ok:
+                    continue
+                rng = t.H[s] - t.L[s]
+                rr = (t.C[s] - t.L[s]) / rng if rng > 0 else 0.0
+                dn = depth / a_s
+                q = CLS_W[lv["cls"]] * 7 + 3 * min(1.0, rr / 0.6) + (2 if 0.1 <= dn <= 1.2 else 1)
+                cands.append(dict(s=s, lv=lv, depth=dn, rej=rr, rb=rb, q=q))
+        if not cands:
+            return None, "no_sweep"
+        cands.sort(key=lambda x: (x["q"], x["s"]), reverse=True)
+        best, reason = None, "no_chain"
+        px_now = self.raw["5m"][-1][CC] * d
+        for cd in cands[:8]:
+            res, why = self._chain(prof, d, P, cd, t, mt, ht, atr, bias, mtrend, reg, px_now)
+            if res and (best is None or res["score"] > best["score"]):
+                best = res
+            elif not res:
+                reason = why
+        return (best, "ok") if best else (None, reason)
+
+    def _chain(self, prof, d, P, cd, t, mt, ht, atr, bias, mtrend, reg, px_now):
+        Lx, s = len(t.c) - 1, cd["s"]
+        ev = None
+        for e in t.events:
+            if e["idx"] > s and e["idx"] >= cd["rb"]:
+                ev = e
+                break
+        if ev is None:
+            return None, "no_mss"
+        if ev["dir"] != 1:
+            return None, "bear_break_first"
+        m = ev["idx"]
+        ext_idx = min(range(s, Lx + 1), key=lambda k: t.L[k])
+        ext = t.L[ext_idx]
+        if ext_idx > m:
+            return None, "failed_mss"
+        if Lx - m > P["mss_max_age"]:
+            return None, "stale_mss"
+        dl = [k for k in range(ext_idx + 1, m + 1) if t.disp(k, 1)]
+        if not dl:
+            return None, "no_displacement"
+        dsp = max(dl, key=lambda k: (t.C[k] - t.O[k]) / t.atr[k])
+        peak_idx = max(range(ext_idx, Lx + 1), key=lambda k: t.H[k])
+        peak = t.H[peak_idx]
+        leg = peak - ext
+        if leg < P["leg_min"] * atr:
+            return None, "small_leg"
+        stype = "REVERSAL" if ev["type"] in ("CHOCH", "MSS") else "CONTINUATION"
+        major = cd["lv"]["cls"] in MAJOR
+        thr_bias = 0
+        if bias == -1:
+            if not (stype == "REVERSAL" and ev["type"] == "MSS" and major and mtrend == 1):
+                return None, "htf_conflict"
+            thr_bias = 8
+        elif bias == 0:
+            if not (mtrend == 1 or (stype == "REVERSAL" and ev["type"] == "MSS" and major)):
+                return None, "htf_neutral_weak"
+            thr_bias = 3
+        else:
+            if stype == "CONTINUATION" and mtrend == -1:
+                return None, "mtf_conflict"
+        zs = [z for z in detect_zones(t, s, peak_idx) if z["idx"] > s and z["lo"] >= ext]
+        zs = merge_zones(zs, atr)
+        if not zs:
+            return None, "no_poi"
+        a_mtf = mt.atr[-1] or atr
+        hh = max(mt.H[-60:])
+        ll = min(mt.L[-60:])
+        ote_hi, ote_lo = peak - 0.62 * leg, peak - 0.79 * leg
+        poi_ctx = self.poi_hit(d, P, ext, t.T[s])
+        best, last_reason = None, "no_retest"
+        for z in zs:
+            ft, bad = None, False
+            for k in range(z["idx"] + 1, Lx + 1):
+                if t.C[k] < z["lo"] - 0.02 * atr:
+                    bad = True
+                    break
+                if ft is None and t.L[k] <= z["hi"]:
+                    ft = k
+            if bad or ft is None or ft < Lx - P["touch_bars"] + 1:
+                continue
+            if not (t.C[Lx] > t.O[Lx] and t.C[Lx] > z["lo"]):
+                last_reason = "no_confirm_candle"
+                continue
+            entry = min(t.C[Lx], z["hi"])
+            if t.C[Lx] - entry > P["max_dist"] * atr or abs(px_now - entry) > P["max_dist"] * atr:
+                last_reason = "entry_too_far"
+                continue
+            buf = max(P["sl_buf"] * atr, P["sl_buf_mtf"] * a_mtf)
+            sl = min(ext, z["lo"]) - buf
+            risk = entry - sl
+            if not (P["risk_min"] * atr <= risk <= P["risk_max"] * atr) or px_now <= sl:
+                last_reason = "risk_bounds"
+                continue
+            pos = (entry - ll) / (hh - ll) if hh - ll > 1e-9 else 0.5
+            if pos > 0.70:
+                last_reason = "premium_entry"
+                continue
+            cost = self.cost(atr, abs(entry))
+            tgt = None
+            for lv in self.target_levels(d, P, entry):
+                if lv["price"] - entry < MIN_ENTRY_TP_ATR * atr:
+                    continue
+                tp = lv["price"] - FRONT_RUN_ATR * atr
+                reward = tp - entry
+                if reward <= 0:
+                    continue
+                if reward > P["max_tp"] * atr:
+                    break
+                rr = (reward - cost) / (risk + cost)
+                if rr >= P["min_rr"]:
+                    tgt = (lv, tp, reward, rr)
+                    break
+                if lv["cls"] in MAJOR:
+                    break
+            if tgt is None:
+                last_reason = "target_space"
+                continue
+            lv_t, tp, reward, rr = tgt
+            if px_now >= tp:
+                continue
+            sc, comps = self._score(prof, d, P, dict(
+                bias=bias, mtrend=mtrend, ev=ev, t=t, mt=mt, m=m, cd=cd, z=z, pos=pos,
+                ote=(z["lo"] <= ote_hi and z["hi"] >= ote_lo), dsp=dsp, leg=leg, atr=atr,
+                rr=rr, reg=reg, stype=stype, ft=ft, Lx=Lx, poi_ctx=poi_ctx, entry=entry))
+            cand = dict(score=sc, comps=comps, entry=entry, zlo=z["lo"], zhi=z["hi"], sl=sl, tp=tp,
+                        risk=risk, reward=reward, cost=cost, rr=rr, stype=stype, regime=reg,
+                        poi=z["type"], liq=cd["lv"]["cls"], ev=ev["type"], bias=bias, mtrend=mtrend,
+                        sweep_ts=t.T[s], mss_ts=t.T[m], track_ts=t.T[Lx] + t.ms, thr_bias=thr_bias,
+                        ote=(z["lo"] <= ote_hi and z["hi"] >= ote_lo), poi_ctx=poi_ctx,
+                        tp_cls=lv_t["cls"], atr=atr, rvol=rvol_at(self.raw[P["ltf"]], dsp),
+                        scope="internal" if cd["lv"]["cls"] == "LTF" else "external")
+            if best is None or sc > best["score"]:
+                best = cand
+        return (best, "ok") if best else (None, last_reason)
+
+    def _score(self, prof, d, P, x):
+        t, atr, ev, cd, z = x["t"], x["atr"], x["ev"], x["cd"], x["z"]
+        S = {}
+        mtf_ev = any(e["dir"] == 1 and e["idx"] >= len(x["mt"].c) - 20 for e in x["mt"].events)
+        S["alignment"] = {1: 6, 0: 3, -1: 0}[x["bias"]] + {1: 4, 0: 2, -1: 0}[x["mtrend"]] + (2 if mtf_ev else 0)
+        base = {"MSS": 8, "CHOCH": 6, "BOS": 6}[ev["type"]]
+        S["structure"] = base + (2 if t.C[x["m"]] - ev["level"] >= 0.2 * atr else 0)
+        S["sweep"] = min(12.0, cd["q"])
+        ty = z["type"].split("+")
+        pb = 6 if ("FVG" in ty and "OB" in ty) else 5 if len(ty) > 1 else 3 if ty[0] == "SD" else 4
+        S["poi"] = pb + (2 if x["ote"] else 0) + (2 if x["pos"] <= 0.5 else 1 if x["pos"] <= 0.7 else 0) + (2 if x["poi_ctx"] else 0)
+        bd = (t.C[x["dsp"]] - t.O[x["dsp"]]) / t.atr[x["dsp"]]
+        lg = x["leg"] / atr
+        S["displacement"] = (5 if bd >= 1.6 else 4 if bd >= 1.2 else 3) + (3 if lg >= 3 else 2 if lg >= 2 else 1)
+        Lx = x["Lx"]
+        rng = t.H[Lx] - t.L[Lx]
+        wick = (min(t.O[Lx], t.C[Lx]) - t.L[Lx]) / rng if rng > 0 else 0
+        S["entry_confirm"] = (3 if wick >= 0.5 else 2) + (2 if t.C[Lx] > (z["lo"] + z["hi"]) / 2 else 0) + \
+                             (1 if t.C[Lx] - x["entry"] <= 0.25 * atr else 0)
+        i_m, i_l = self.ind[P["mtf"]], self.ind[P["ltf"]]
+
+        def sg(a, b):
+            return 0 if a is None or b is None else (1 if d * (a - b) > 0 else 0)
+        S["ema"] = 2 * (sg(i_m["e21"], i_m["e50"]) + sg(i_m["close"], i_m["e50"]) + sg(i_m["e50"], i_m["e200"]))
+        vw = self.vwap[P["ltf"]]
+        px = self.raw[P["ltf"]][-1][CC]
+        S["vwap"] = 0 if vw is None else 4 if d * (px - vw) > 0 else 2 if abs(px - vw) <= 0.5 * atr else 0
+        rs = i_l["rsi"]
+        rs = None if rs is None else (rs if d == 1 else 100 - rs)
+        S["rsi"] = 0 if rs is None else 4 if 38 <= rs <= 68 else 2 if (28 <= rs < 38 or 68 < rs <= 75) else 0
+        adx = i_m["adx"] or 0
+        if x["stype"] == "CONTINUATION":
+            S["adx"] = 3 if adx >= 22 else 1 if adx >= 16 else 0
+        else:
+            S["adx"] = 3 if adx <= 25 else 1
+        rv = rvol_at(self.raw[P["ltf"]], x["dsp"])
+        S["rvol"] = 1 if rv is None else 3 if rv >= 1.3 else 2 if rv >= 1.0 else 1 if rv >= 0.7 else 0
+        S["rr"] = clamp(3 + (x["rr"] - 2.0) * 3.5, 0, 8)
+        _, rsc = self.regime_adj(x["reg"], d, x["stype"])
+        S["regime"] = rsc
+        age_m = Lx - x["m"]
+        S["timing"] = (3 if age_m <= 6 else 1) + (2 if x["ft"] == Lx else 1)
+        total = int(round(sum(S.values())))
+        return clamp(total, 0, 100), {k: round(v, 1) for k, v in S.items()}
+
+
+# ============================================================================
+# STATS / LEARNING HELPERS
+# ============================================================================
+def blank():
+    return {"n": 0, "w": 0, "l": 0, "r": 0.0, "gp": 0.0, "gl": 0.0}
+
+
+def upd(b, R):
+    b["n"] += 1
+    b["r"] += R
+    if R > 0:
+        b["w"] += 1
+        b["gp"] += R
+    else:
+        b["l"] += 1
+        b["gl"] += -R
+
+
+def pf(b):
+    return b["gp"] / b["gl"] if b["gl"] > 0 else None
+
+
+def wr(b):
+    return 100.0 * b["w"] / b["n"] if b["n"] else 0.0
+
+
+def fmt_pf(b):
+    v = pf(b)
+    return "n/a" if v is None else f"{v:.2f}"
+
+
+# ============================================================================
+# ENGINE
+# ============================================================================
+class Engine:
+    def __init__(self):
+        self.now = int(time.time() * 1000)
+        self.last_req = 0.0
+        self.s = None
+        self.spread = None
+        self.fatal_notes = []
+
+    # ---------------- state ----------------
+    def new_state(self):
+        return dict(schema=SCHEMA_VERSION, created=self.now, cache={}, signals=[], history=[], seen=[],
+                    zones=[], outbox=[], sent=[], cooldowns={}, daily_sent="", ver=0,
+                    risk=dict(streak=0, pause_until=0, breaker_until=0, breaker_reset=0, pbreaker={}, last_loss_ts=0),
+                    stats=dict(total=blank(), profiles={p: blank() for p in PROFILES}, setups={}, regimes={},
+                               pois={}, liqs={}, bands={}, daily={},
+                               funnel=dict(signals=0, filled=0, expired=0, invalidated=0, timeouts=0, by_profile={})),
+                    recent=[], health=dict(bad_since=0, last_alert={}), run=dict(started=0, completed=0))
+
+    def migrate(self, st):
+        base = self.new_state()
+        for k, v in base.items():
+            st.setdefault(k, v)
+        for k, v in base["risk"].items():
+            st["risk"].setdefault(k, v)
+        for k, v in base["stats"].items():
+            st["stats"].setdefault(k, v)
+        for p in PROFILES:
+            st["stats"]["profiles"].setdefault(p, blank())
+        st["schema"] = SCHEMA_VERSION
         return st
 
-    def save(self) -> None:
-        if self._backup_raw is not None:
-            _atomic_write_json(self.path + ".pre_gold.bak", self._backup_raw)
-            self._backup_raw = None
-        prune_state(self.state)
-        _atomic_write_json(self.path, self.state)
-
-
-def score_bucket(score: float) -> str:
-    if score >= 90:
-        return "90+"
-    if score >= 80:
-        return "80-89"
-    if score >= 70:
-        return "70-79"
-    return "<70"
-
-
-def _buckets_for(state: dict, sig: dict) -> list[dict]:
-    pairs = [
-        ("by_symbol", sig["symbol"]),
-        ("by_profile", sig["profile"]),
-        ("by_variant", sig["variant"]),
-        ("by_direction", sig["direction"]),
-        ("by_score_bucket", score_bucket(sig["score"])),
-        ("by_alignment", "aligned" if sig.get("mtf_aligned") else "not_aligned"),
-        ("by_mtf_mode", sig.get("mtf_mode", "bonus")),
-    ]
-    out = [state["totals"]]
-    for grp, key in pairs:
-        out.append(state[grp].setdefault(key, new_bucket()))
-    return out
-
-
-def stats_on_emit(state: dict, sig: dict) -> None:
-    for b in _buckets_for(state, sig):
-        b["signals"] += 1
-
-
-def stats_on_resolve(state: dict, sig: dict) -> None:
-    res = sig["status"]
-    r = float(sig.get("result_r") or 0.0)
-    hold = 0.0
-    if sig.get("filled_ms") and sig.get("closed_ms"):
-        hold = max(0.0, (sig["closed_ms"] - sig["filled_ms"]) / 60000.0)
-    for b in _buckets_for(state, sig):
-        if res == "EXPIRED":
-            b["expired"] += 1
-            continue
-        if res == "WIN":
-            b["wins"] += 1
-            b["gross_profit_r"] += r
-        elif res == "LOSS":
-            b["losses"] += 1
-            b["gross_loss_r"] += abs(r)
-        b["sum_r"] += r
-        b["sum_hold_minutes"] += hold
-
-
-def prune_state(state: dict) -> None:
-    now_ms = int(time.time() * 1000)
-    cutoff = now_ms - RAW_LOG_MAX_DAYS * DAY_MS
-    sigs = state["signals"]
-    keep = [s for s in sigs if s["status"] in OPEN_STATES or (s.get("closed_ms") or s.get("created_ms", now_ms)) >= cutoff]
-    if len(keep) > RAW_LOG_MAX_RECORDS:
-        excess = len(keep) - RAW_LOG_MAX_RECORDS
-        out = []
-        for s in keep:  # drop the oldest terminal records first, never open ones
-            if excess > 0 and s["status"] in TERMINAL_STATES:
-                excess -= 1
+    def load_state(self):
+        for path in (STATE_FILE, STATE_FILE + ".bak"):
+            if not os.path.exists(path):
                 continue
-            out.append(s)
-        keep = out
-    state["signals"] = keep
-    lg = state.get("learn", {}).get("log")
-    if isinstance(lg, list) and len(lg) > LEARN_LOG_MAX:
-        state["learn"]["log"] = lg[-LEARN_LOG_MAX:]
-    state["triggers_seen"] = {k: v for k, v in state["triggers_seen"].items() if v >= now_ms - TRIGGERS_SEEN_DAYS * DAY_MS}
-    state["cooldowns"] = {k: v for k, v in state["cooldowns"].items() if v >= now_ms - 2 * DAY_MS}
-    state["watching"] = {k: v for k, v in state["watching"].items() if v.get("ts", 0) >= now_ms - 12 * 3_600_000}
-
-
-# =============================================================================
-# INDICATORS
-# =============================================================================
-
-
-def atr_series(cs: list[Candle], n: int = ATR_PERIOD) -> list[Optional[float]]:
-    out: list[Optional[float]] = [None] * len(cs)
-    trs: list[float] = []
-    for i, c in enumerate(cs):
-        tr = c.h - c.l if i == 0 else max(c.h - c.l, abs(c.h - cs[i - 1].c), abs(c.l - cs[i - 1].c))
-        trs.append(tr)
-        if i == n - 1:
-            out[i] = sum(trs) / n
-        elif i >= n:
-            out[i] = (out[i - 1] * (n - 1) + tr) / n  # type: ignore[operator]
-    return out
-
-
-def last_atr(cs: list[Candle], n: int = ATR_PERIOD) -> float:
-    for v in reversed(atr_series(cs, n)):
-        if v is not None:
-            return v
-    return (sum(c.h - c.l for c in cs) / len(cs)) if cs else 0.0
-
-
-BASE_WEIGHTS: dict[str, float] = {
-    "htf_trend": W_HTF_TREND, "entry_zone": W_ZONE, "ote": W_OTE, "stacked": W_STACKED, "erl_fresh": W_ERL,
-    "ltf_mss": W_LTF_MSS, "rr3": W_RR3, "mtf_b": W_MTF_B, "mtf_c": W_MTF_C, "mtf_d": W_MTF_D, "mtf_e": W_MTF_E,
-}
-MTF_KEYS = ("mtf_b", "mtf_c", "mtf_d", "mtf_e")
-FIXED_KEYS = ("htf_trend", "ltf_mss")  # always on -> nothing to learn, never rescaled
-LEARNABLE = ("entry_zone", "ote", "stacked", "erl_fresh", "rr3") + MTF_KEYS
-
-# Runtime weight state (set once per scan from state.json by apply_learning_to_runtime).
-WEIGHT_MULT: dict[str, float] = {}  # multipliers used for the LIVE score
-ALT_MULT: dict[str, float] = {}  # multipliers for the ALT score (shadow comparison); empty = defaults
-MIN_SCORE_BY_VARIANT: dict[str, float] = {}  # learned per-variant min score (>= MIN_SCORE)
-SCORE_BUMP: float = 0.0  # temporary global bump while the learning breaker is tripped
-THROTTLED: dict[str, float] = {}  # symbol id -> until_ms (runtime copy)
-WEIGHTS_VER: int = 0
-
-
-def eff_weights(mult: Optional[dict[str, float]] = None) -> dict[str, float]:
-    m = mult or {}
-    return {k: v * m.get(k, 1.0) for k, v in BASE_WEIGHTS.items()}
-
-
-def normalize_score(raw: float, mtf_mode: str, weights: Optional[dict[str, float]] = None) -> float:
-    """Score on 0-100. In MTF 'off' mode the MTF block is excluded: raw / non-MTF total * 100.
-    `weights` = effective weights (learned); default = the constants, which sum to 100 (75 without MTF)."""
-    w = weights or BASE_WEIGHTS
-    if mtf_mode == "off":
-        non_mtf = sum(v for k, v in w.items() if k not in MTF_KEYS)
-        return max(0.0, min(100.0, raw / non_mtf * 100.0))
-    total = sum(w.values())
-    return max(0.0, min(100.0, raw / total * 100.0))
-
-
-def min_score_for(variant_name: str) -> float:
-    return MIN_SCORE_BY_VARIANT.get(variant_name, MIN_SCORE) + SCORE_BUMP
-
-
-# =============================================================================
-# STRUCTURE PRIMITIVES  (all work in 'long space'; SHORT = price-inverted mirror)
-# =============================================================================
-
-
-@dataclass(frozen=True)
-class Swing:
-    idx: int
-    price: float
-    kind: str  # "H" | "L"
-
-
-@dataclass(frozen=True)
-class Break:
-    idx: int  # candle that closed beyond the level
-    swing_idx: int
-    level: float
-    kind: str  # "MSB" (beyond a higher high: continuation) | "MSS" (beyond a lower high: shift)
-
-
-@dataclass
-class PDArray:
-    kind: str  # "OB" | "FVG" | "BRK"
-    lo: float
-    hi: float
-    idx: int  # formation index
-    t: int
-    tapped: bool = False
-    valid: bool = True
-    ref: int = -1
-
-
-def find_swings(cs: list[Candle]) -> list[Swing]:
-    """3-candle swings; confirmed only once the right-hand candle has closed."""
-    out: list[Swing] = []
-    for i in range(1, len(cs) - 1):
-        if cs[i].h > cs[i - 1].h and cs[i].h > cs[i + 1].h:
-            out.append(Swing(i, cs[i].h, "H"))
-        if cs[i].l < cs[i - 1].l and cs[i].l < cs[i + 1].l:
-            out.append(Swing(i, cs[i].l, "L"))
-    return out
-
-
-def _rising(v: list[float]) -> bool:
-    return len(v) >= 2 and all(b > a for a, b in zip(v, v[1:]))
-
-
-def _falling(v: list[float]) -> bool:
-    return len(v) >= 2 and all(b < a for a, b in zip(v, v[1:]))
-
-
-def is_uptrend(sw: list[Swing], n: int = TREND_SWINGS) -> bool:
-    hs = [s.price for s in sw if s.kind == "H"][-n:]
-    ls = [s.price for s in sw if s.kind == "L"][-n:]
-    return len(hs) >= n and len(ls) >= n and _rising(hs) and _rising(ls)
-
-
-def is_downtrend(sw: list[Swing], n: int = TREND_SWINGS) -> bool:
-    hs = [s.price for s in sw if s.kind == "H"][-n:]
-    ls = [s.price for s in sw if s.kind == "L"][-n:]
-    return len(hs) >= n and len(ls) >= n and _falling(hs) and _falling(ls)
-
-
-def trend_of(cs: list[Candle]) -> str:
-    sw = find_swings(cs)
-    if is_uptrend(sw):
-        return "uptrend"
-    if is_downtrend(sw):
-        return "downtrend"
-    return "sideways"
-
-
-def trend_ok(cs: list[Candle], direction: str) -> bool:
-    """Trend gate: LONG needs an uptrend, SHORT a downtrend (one code path via flip)."""
-    return is_uptrend(find_swings(flip(cs, sign_of(direction))))
-
-
-def find_up_breaks(cs: list[Candle], sw: list[Swing]) -> list[Break]:
-    """Candle CLOSES (never wicks) above the most recent confirmed swing high; one break per swing.
-    kind=MSB when the broken high is a higher high (continuation), MSS when it is a lower high (shift)."""
-    highs = [s for s in sw if s.kind == "H"]
-    out: list[Break] = []
-    broken: set[int] = set()
-    hp = 0
-    for i in range(len(cs)):
-        while hp < len(highs) and highs[hp].idx <= i - 2:
-            hp += 1
-        if hp == 0:
-            continue
-        h = highs[hp - 1]
-        if h.idx in broken:
-            continue
-        if cs[i].c > h.price:
-            prev = highs[hp - 2] if hp >= 2 else None
-            kind = "MSS" if (prev is not None and h.price < prev.price) else "MSB"
-            out.append(Break(i, h.idx, h.price, kind))
-            broken.add(h.idx)
-    return out
-
-
-def swing_reaction(cs: list[Candle], sw: Swing) -> float:
-    """Reaction away from a swing before it is taken out (long space: low -> up-move, high -> down-move)."""
-    if sw.kind == "L":
-        peak = None
-        for j in range(sw.idx + 1, len(cs)):
-            if cs[j].l < sw.price:
-                break
-            peak = cs[j].h if peak is None else max(peak, cs[j].h)
-        return (peak - sw.price) if peak is not None else 0.0
-    trough = None
-    for j in range(sw.idx + 1, len(cs)):
-        if cs[j].h > sw.price:
-            break
-        trough = cs[j].l if trough is None else min(trough, cs[j].l)
-    return (sw.price - trough) if trough is not None else 0.0
-
-
-# --- PD arrays ---------------------------------------------------------------
-
-
-def eval_mitigation(cs: list[Candle], arr: PDArray, start: int) -> None:
-    """Tapped: price trades into the zone. Invalid: a candle CLOSES through the far side (below lo)."""
-    for j in range(start, len(cs)):
-        if cs[j].l <= arr.hi:
-            arr.tapped = True
-        if cs[j].c < arr.lo:
-            arr.valid = False
-            break
-
-
-def _ob_before_move(cs: list[Candle], origin_idx: int, end_idx: int) -> Optional[PDArray]:
-    """Bullish OB: last down candle(s) before the up-move that started at origin_idx."""
-    k = next((i for i in range(origin_idx, end_idx + 1) if cs[i].c > cs[i].o), None)
-    if k is None:
-        return None
-    j, steps = k - 1, 0
-    while j >= 0 and not (cs[j].c < cs[j].o) and steps < 5:
-        j -= 1
-        steps += 1
-    if j < 0 or not (cs[j].c < cs[j].o):
-        return None
-    a = j
-    while a - 1 >= 0 and cs[a - 1].c < cs[a - 1].o and (j - a) < OB_MAX_CANDLES - 1:
-        a -= 1
-    lo = min(cs[x].l for x in range(a, j + 1))
-    hi = max(cs[x].h for x in range(a, j + 1))
-    return PDArray("OB", lo, hi, j, cs[j].t)
-
-
-def find_obs_long(cs: list[Candle], sw: list[Swing], brks: list[Break], max_n: int) -> list[PDArray]:
-    out: list[PDArray] = []
-    for b in brks[-max_n:]:
-        lows = [s for s in sw if s.kind == "L" and s.idx < b.idx]
-        if not lows:
-            continue
-        ob = _ob_before_move(cs, lows[-1].idx, b.idx)
-        if ob is None:
-            continue
-        ob.ref = b.idx
-        eval_mitigation(cs, ob, b.idx + 1)
-        out.append(ob)
-    return out
-
-
-def find_fvgs_long(cs: list[Candle], start: int = 0) -> list[PDArray]:
-    out: list[PDArray] = []
-    for i in range(max(2, start), len(cs)):
-        c1, c3 = cs[i - 2], cs[i]
-        if c1.h < c3.l:
-            arr = PDArray("FVG", c1.h, c3.l, i, c3.t, ref=i)
-            eval_mitigation(cs, arr, i + 1)
-            out.append(arr)
-    return out
-
-
-def find_breakers_long(cs: list[Candle], start: int = 0) -> list[PDArray]:
-    """Bullish breaker = a failed BEARISH order block (price closed up through it)."""
-    fl = flip(cs, -1)
-    swf = find_swings(fl)
-    brf = find_up_breaks(fl, swf)
-    out: list[PDArray] = []
-    for ob in find_obs_long(fl, swf, brf, BREAKER_MAX_OBS):  # bullish OBs of the inverted series
-        hi_r, lo_r = -ob.lo, -ob.hi  # = bearish OB zone in real prices
-        f = next((j for j in range(ob.ref + 1, len(cs)) if cs[j].c > hi_r), None)
-        if f is None or f < start:
-            continue
-        arr = PDArray("BRK", lo_r, hi_r, f, cs[f].t, ref=ob.ref)
-        eval_mitigation(cs, arr, f + 1)
-        out.append(arr)
-    return out
-
-
-def _unflip_arr(a: PDArray, s: int) -> PDArray:
-    lo, hi = sorted((s * a.lo, s * a.hi))
-    return PDArray(a.kind, lo, hi, a.idx, a.t, a.tapped, a.valid, a.ref)
-
-
-def detect_fvgs(cs: list[Candle], direction: str) -> list[PDArray]:
-    s = sign_of(direction)
-    return [_unflip_arr(a, s) for a in find_fvgs_long(flip(cs, s))]
-
-
-def detect_order_blocks(cs: list[Candle], direction: str) -> list[PDArray]:
-    s = sign_of(direction)
-    L = flip(cs, s)
-    sw = find_swings(L)
-    return [_unflip_arr(a, s) for a in find_obs_long(L, sw, find_up_breaks(L, sw), OB_MAX_BREAKS)]
-
-
-def detect_breakers(cs: list[Candle], direction: str) -> list[PDArray]:
-    s = sign_of(direction)
-    return [_unflip_arr(a, s) for a in find_breakers_long(flip(cs, s))]
-
-
-def _overlap(a: PDArray, b: PDArray) -> bool:
-    return a.lo <= b.hi and a.hi >= b.lo
-
-
-# =============================================================================
-# STRATEGY  (HTF map / MTF confirmation / LTF trigger)
-# =============================================================================
-
-
-@dataclass
-class HTFMap:  # all prices in long space
-    range_low: float
-    range_high: float
-    low_idx: int
-    low_t: int
-    peak_idx: int
-    eq: float
-    ote_lo: float
-    ote_hi: float
-    sweet: float
-    msb_idx: int
-    msb_age: int
-    zone: PDArray
-    stacked: int
-    in_ote: bool
-    atr: float
-    erl_fresh: bool
-    irl_levels: list[float]
-    guide: str
-
-
-@dataclass
-class MTFResult:
-    mode: str
-    evaluated: bool = False
-    insufficient: bool = False
-    a: Optional[bool] = None
-    b: Optional[bool] = None
-    c: Optional[bool] = None
-    d: Optional[bool] = None
-    e: Optional[bool] = None
-    zone: Optional[PDArray] = None
-    points: float = 0.0
-    note: str = ""
-
-    @property
-    def aligned(self) -> bool:
-        return bool(self.evaluated and self.b and self.c)
-
-    def checks(self) -> dict[str, Optional[bool]]:
-        return {"A": self.a, "B": self.b, "C": self.c, "D": self.d, "E": self.e}
-
-
-@dataclass
-class LTFTrigger:  # long space
-    swept_price: float
-    mss_level: float
-    sweep_idx: int
-    mss_idx: int
-    mss_t: int
-    ext_low: float
-    bk_lo: float
-    bk_hi: float
-    entry: float
-    sl: float
-
-
-@dataclass
-class Plan:  # long space
-    entry: float
-    sl: float
-    tp: float
-    rr_tp: float
-    rr_room: float  # R:R to the HTF range extreme (entry filter + score bonus only)
-
-
-@dataclass
-class Analysis:
-    direction: str
-    variant: str
-    status: str = "NO_SIGNAL"  # SIGNAL | WATCHING | NO_SIGNAL
-    reason: str = ""
-    trace: list[str] = field(default_factory=list)
-    score: float = 0.0
-    signal: Optional[dict] = None
-    watch: Optional[dict] = None
-    trigger_key: str = ""
-    ltf_last_t: int = 0
-
-
-# --- Stage 1: HTF map --------------------------------------------------------
-
-
-def build_htf_map(H: list[Candle]) -> tuple[Optional[HTFMap], str, list[str]]:
-    """Structural HTF map in long space. Returns (map, failure reason, trace lines)."""
-    lines: list[str] = []
-    n = len(H)
-    sw = find_swings(H)
-    atr_s = atr_series(H)
-    atr = last_atr(H)
-    brks = find_up_breaks(H, sw)
-    if not brks:
-        return None, "no bullish MSB (close beyond a swing high) on HTF", lines
-    m = brks[-1]
-    age = n - 1 - m.idx
-    lines.append(f"latest bullish break: {m.kind} at {fmt_ts(H[m.idx].t)} (age {age} bars), level {fmt_price(m.level)}")
-    if age > HTF_MSB_MAX_AGE:
-        return None, f"latest HTF MSB too old ({age} bars > {HTF_MSB_MAX_AGE})", lines
-    low = None
-    for s_ in reversed([x for x in sw if x.kind == "L" and x.idx < m.idx]):
-        a = atr_s[s_.idx] or atr
-        if swing_reaction(H, s_) >= SIG_ATR_MULT * a:
-            low = s_
-            break
-    if low is None:
-        return None, f"no significant swing low (reaction >= {SIG_ATR_MULT} x ATR) before the MSB", lines
-    peak_idx = max(range(m.idx, n), key=lambda j: H[j].h)
-    hi = H[peak_idx].h
-    low_idx = min(range(low.idx, peak_idx + 1), key=lambda j: H[j].l)
-    lo = H[low_idx].l
-    size = hi - lo
-    if size < SIG_ATR_MULT * atr:
-        return None, f"range too small ({size:.6g} < {SIG_ATR_MULT} x ATR {atr:.6g})", lines
-    if any(H[j].c < lo for j in range(low_idx + 1, n)):
-        return None, "HTF bias invalid: a candle closed beyond the range far end (MSS / macro invalidation)", lines
-    if not is_uptrend([x for x in sw if x.idx <= peak_idx]):
-        return None, "HTF trend not obvious / against direction (sideways)", lines
-    eq = (hi + lo) / 2
-    ote_hi = hi - OTE_LO_RET * size
-    ote_lo = hi - OTE_HI_RET * size
-    sweet = hi - OTE_SWEET_RET * size
-    lines.append(f"range {fmt_price(lo)} → {fmt_price(hi)} | EQ {fmt_price(eq)} | OTE {fmt_price(ote_lo)}–{fmt_price(ote_hi)}")
-
-    arrays: list[PDArray] = []
-    ob = _ob_before_move(H, low_idx, m.idx)
-    if ob is not None:
-        ob.ref = m.idx
-        eval_mitigation(H, ob, m.idx + 1)
-        arrays.append(ob)
-    arrays += find_fvgs_long(H, low_idx)
-    arrays += find_breakers_long(H, low_idx)
-    arrays = [a for a in arrays if a.valid and a.hi > lo and a.lo < hi]
-    cands = [a for a in arrays if (a.lo + a.hi) / 2 <= eq]  # discount only (LONG)
-    if not cands:
-        return None, "no valid PD array in discount (EQ and below)", lines
-
-    since_peak_low = min(H[j].l for j in range(peak_idx, n))
-    depth = (hi - since_peak_low) / size
-    reversal_ctx = any(b.kind == "MSS" and 0 < m.idx - b.idx <= 30 for b in brks)
-    guide = "BRK" if reversal_ctx else ("OB" if depth >= 0.618 else ("FVG" if depth < 0.5 else ""))
-
-    def key(a: PDArray) -> tuple:
-        stacked = sum(1 for o in arrays if o is not a and _overlap(a, o))
-        in_ote = a.hi >= ote_lo and a.lo <= ote_hi
-        return (in_ote, stacked, 1 if a.kind == guide else 0, -(a.lo + a.hi) / 2)
-
-    best = max(cands, key=key)
-    stacked = sum(1 for o in arrays if o is not best and _overlap(best, o))
-    in_ote = best.hi >= ote_lo and best.lo <= ote_hi
-    irl = [eq] + [x.price for x in sw if x.kind == "H" and x.idx >= low_idx and lo < x.price < hi]
-    irl += [a.lo for a in arrays if a is not best and a.lo > lo]
-    lines.append(f"PD array: {best.kind} {fmt_price(best.lo)}–{fmt_price(best.hi)} stacked={stacked} in_ote={in_ote} guide={guide or '-'}")
-    hm = HTFMap(lo, hi, low_idx, H[low_idx].t, peak_idx, eq, ote_lo, ote_hi, sweet, m.idx, age, best, stacked, in_ote, atr,
-                age <= ERL_FRESH_BARS, sorted(set(irl)), guide)
-    return hm, "", lines
-
-
-# --- Stage 2: MTF confirmation ----------------------------------------------
-
-
-def eval_mtf(M: Optional[list[Candle]], hm: HTFMap, cur: float, mode: str) -> MTFResult:
-    res = MTFResult(mode=mode)
-    if mode == "off":
-        res.note = "MTF off"
-        return res
-    if M is None or len(M) < MIN_HISTORY:
-        res.insufficient = True
-        res.note = "insufficient MTF history"
-        return res
-    res.evaluated = True
-    z = hm.zone
-    n = len(M)
-    sw = find_swings(M)
-    # MTF-A: no MTF close beyond the HTF invalidation level since the range low formed
-    res.a = not any(c.c < hm.range_low for c in M if c.t >= hm.low_t)
-    # MTF-B: MTF price inside / touching the HTF PD array
-    res.b = any(c.l <= z.hi and c.h >= z.lo for c in M[-MTF_TOUCH_BARS:]) or (z.lo <= cur <= z.hi)
-    # MTF-D: MTF MSS in trade direction (close above a lower high)
-    brks = find_up_breaks(M, sw)
-    res.d = any(b.kind == "MSS" and n - 1 - b.idx <= MTF_MSS_LOOKBACK for b in brks)
-    # MTF-C: pullback (or MSS already printed) and no fresh counter-direction MSB beyond the array far side
-    pullback = is_downtrend(sw)
-    fl = flip(M, -1)
-    counter = any(n - 1 - b.idx <= MTF_COUNTER_MSB_BARS for b in find_up_breaks(fl, find_swings(fl))) and M[-1].c < z.lo
-    res.c = bool((pullback or res.d) and not counter)
-    # MTF-E: MTF PD array of the right type inside the HTF zone
-    start = max(0, n - MTF_ARRAY_LOOKBACK)
-    arrs = find_fvgs_long(M, start) + find_breakers_long(M, start) + find_obs_long(M, sw, brks, 3)
-    inside = [a for a in arrs if a.valid and z.lo <= (a.lo + a.hi) / 2 <= z.hi]
-    res.e = bool(inside)
-    res.zone = max(inside, key=lambda a: a.idx) if inside else None
-    res.points = (W_MTF_B if res.b else 0) + (W_MTF_C if res.c else 0) + (W_MTF_D if res.d else 0) + (W_MTF_E if res.e else 0)
-    return res
-
-
-# --- Stage 3: LTF breaker trigger --------------------------------------------
-
-
-def find_ltf_trigger(L: list[Candle], z_lo: float, z_hi: float, mtf_zone: Optional[PDArray], atr: float) -> tuple[Optional[LTFTrigger], str]:
-    n = len(L)
-    sw = find_swings(L)
-    lows = [s for s in sw if s.kind == "L"]
-    highs = [s for s in sw if s.kind == "H"]
-    tol = ZONE_TOL_ATR * atr
-    best: Optional[LTFTrigger] = None
-    progress, why = 0, "no recent LTF swing low"
-
-    def note(p: int, msg: str) -> None:
-        nonlocal progress, why
-        if p >= progress:
-            progress, why = p, msg
-
-    for S in lows:
-        if n - 1 - S.idx > LTF_LOOKBACK:
-            continue
-        t = next((j for j in range(S.idx + 1, n) if L[j].l < S.price), None)
-        if t is None:
-            note(1, "b) no LTF swing low taken out yet")
-            continue
-        prior = [h for h in highs if h.idx < S.idx]
-        if not prior:
-            continue
-        A = prior[-1]  # the swing high that created that low
-        if any(L[j].c > A.price for j in range(S.idx + 1, t)):
-            continue
-        if not is_downtrend([x for x in sw if x.idx <= t - 2]):
-            note(1, "a) LTF not in a pullback (lower highs/lows) before the sweep")
-            continue
-        u = next((j for j in range(t, n) if L[j].c > A.price), None)
-        if u is None:
-            note(2, "c) low swept but no LTF MSS close above the swing high yet")
-            continue
-        if n - 1 - u > LTF_TRIGGER_MAX_AGE:
-            note(2, "c) LTF MSS happened too long ago")
-            continue
-        ext = min(L[j].l for j in range(t, u + 1))
-        if not (z_lo - tol <= ext <= z_hi + tol):
-            note(3, "a) LTF sweep is not inside the HTF zone")
-            continue
-        if mtf_zone is not None and not (mtf_zone.lo - tol <= ext <= mtf_zone.hi + tol):
-            note(3, "a) LTF sweep is not inside the MTF zone")
-            continue
-        b = max(range(S.idx, t), key=lambda j: L[j].h)  # top of the down-move that took the low
-        j, k = b, 0
-        while j >= 0 and not (L[j].c > L[j].o) and k < 3:
-            j -= 1
-            k += 1
-        if j < 0 or not (L[j].c > L[j].o):
-            note(3, "d) no up-candle breaker found before the down-move")
-            continue
-        a0 = j
-        while a0 - 1 >= 0 and L[a0 - 1].c > L[a0 - 1].o and (j - a0) < OB_MAX_CANDLES - 1:
-            a0 -= 1
-        bk_lo = min(L[x].l for x in range(a0, j + 1))
-        bk_hi = max(L[x].h for x in range(a0, j + 1))
-        entry = (bk_lo + bk_hi) / 2
-        sl = ext - SL_ATR_BUFFER * atr
-        if not sl < entry:
-            note(3, "d) breaker not above the stop level")
-            continue
-        if any(L[x].c < sl or L[x].c < bk_lo for x in range(u + 1, n)):
-            note(3, "d) breaker failed (closed through) after the MSS")
-            continue
-        if best is None or u > best.mss_idx:
-            best = LTFTrigger(S.price, A.price, t, u, L[u].t, ext, bk_lo, bk_hi, entry, sl)
-    if best is not None:
-        return best, ""
-    return None, why
-
-
-# --- Risk plan ---------------------------------------------------------------
-
-
-def build_plan(hm: HTFMap, trig: LTFTrigger) -> tuple[Optional[Plan], str]:
-    entry, sl = trig.entry, trig.sl
-    risk = entry - sl
-    if risk <= 0:
-        return None, "non-positive risk"
-    room = hm.range_high
-    rr_room = (room - entry) / risk
-    if rr_room < ABS_MIN_RR or rr_room < MIN_ROOM_RR:
-        return None, f"R:R to HTF range high {rr_room:.2f} < {MIN_ROOM_RR}"
-    tp_min = entry + TP_MIN_R * risk
-    cands = [x for x in hm.irl_levels if tp_min <= x < room]
-    tp = min(cands) if cands else tp_min
-    if not (sl < entry < tp < room):
-        return None, "sanity check failed (SL < entry < TP < range high)"
-    return Plan(entry, sl, tp, (tp - entry) / risk, rr_room), ""
-
-
-# --- Score -------------------------------------------------------------------
-
-
-def compute_score(hm: HTFMap, plan: Plan, mtf: MTFResult, mode: str,
-                  mult: Optional[dict[str, float]] = None) -> tuple[float, dict[str, float]]:
-    """Score 0-100.  `mult` = learned weight multipliers (None / empty = the default weights)."""
-    w = eff_weights(mult)
-    on: dict[str, bool] = {
-        "htf_trend": True,
-        "entry_zone": plan.entry <= hm.eq,
-        "ote": hm.ote_lo <= plan.entry <= hm.ote_hi,
-        "stacked": hm.stacked >= 1,
-        "erl_fresh": bool(hm.erl_fresh),
-        "ltf_mss": True,
-        "rr3": plan.rr_room >= RR_BONUS_THRESHOLD,
-    }
-    if mode != "off":
-        on["mtf_b"], on["mtf_c"], on["mtf_d"], on["mtf_e"] = bool(mtf.b), bool(mtf.c), bool(mtf.d), bool(mtf.e)
-    bd = {k: (w[k] if v else 0.0) for k, v in on.items()}
-    raw = sum(bd.values())
-    return normalize_score(raw, mode, w), bd
-
-
-# --- Orchestration of the three stages ---------------------------------------
-
-
-def rz(lo: float, hi: float, s: int) -> tuple[float, float]:
-    a, b = s * lo, s * hi
-    return (min(a, b), max(a, b))
-
-
-def analyze_setup(direction: str, variant: Variant, htf_c: list[Candle], mtf_c: Optional[list[Candle]], ltf_c: list[Candle],
-                  cur_price: float, mtf_mode: str, htf_cache: Optional[dict] = None) -> Analysis:
-    """Pure analysis (no network). Candle lists must contain CLOSED candles only."""
-    s = sign_of(direction)
-    an = Analysis(direction=direction, variant=variant.name)
-    tr = an.trace.append
-    tr(f"[{direction}] {variant.chain} | MTF_MODE={mtf_mode}")
-    if len(htf_c) < MIN_HISTORY:
-        an.reason = "insufficient HTF history"
-        tr(an.reason)
-        return an
-    if len(ltf_c) < MIN_HISTORY:
-        an.reason = "insufficient LTF history"
-        tr(an.reason)
-        return an
-    an.ltf_last_t = ltf_c[-1].t
-    H, L = flip(htf_c, s), flip(ltf_c, s)
-    cur = s * cur_price
-    atr_l = last_atr(L)
-
-    # ---- Stage 1 (HARD) ----
-    key = (s, htf_c[-1].t, len(htf_c))
-    if htf_cache is not None and key in htf_cache:
-        hm, why, lines = htf_cache[key]
-    else:
-        hm, why, lines = build_htf_map(H)
-        if htf_cache is not None:
-            htf_cache[key] = (hm, why, lines)
-    for ln in lines:
-        tr("HTF: " + ln)
-    if hm is None:
-        an.reason = f"Stage 1 (HTF) failed: {why}"
-        tr(an.reason)
-        return an
-    z = hm.zone
-    touched = any(c.l <= z.hi and c.h >= z.lo for c in H[-HTF_TAP_BARS:]) and H[-1].c >= z.lo
-    at_zone = touched or (z.lo <= cur <= z.hi)
-    near = (cur - z.hi) <= WATCH_NEAR_ATR * hm.atr
-    zl, zh = rz(z.lo, z.hi, s)
-
-    def mk_watch(stage: str, missing: str) -> dict:
-        return {"direction": direction, "variant": variant.name, "profile": variant.profile, "chain": variant.chain, "zone_kind": z.kind,
-                "zone_lo": zl, "zone_hi": zh, "alert_level": s * z.hi, "stage": stage, "missing": missing, "at_zone": at_zone, "near": bool(at_zone or near)}
-
-    if not at_zone:
-        an.status = "WATCHING"
-        an.reason = f"Stage 1: price has not arrived at the HTF {z.kind} (alert level {fmt_price(s * z.hi)})"
-        an.watch = mk_watch("1", "price not yet at the HTF PD array")
-        tr(an.reason)
-        return an
-    tr(f"HTF: price at the {z.kind} (touched={touched})")
-    if touched:  # the PD array (IRL) has been tapped -> draw is external, target the range extreme
-        draw = "external: IRL (PD array) taken → target the range extreme"
-    elif hm.erl_fresh:  # ERL just taken, price now arriving in the array -> internal draw / pullback
-        draw = "internal: ERL taken → pullback into a PD array in progress"
-    else:
-        draw = "internal: pullback into a PD array in progress"
-
-    # ---- Stage 2 (MTF) ----
-    mtf_res = eval_mtf(flip(mtf_c, s) if mtf_c is not None else None, hm, cur, mtf_mode)
-    if mtf_mode == "off":
-        tr("MTF: off (Stage 2 skipped)")
-    elif mtf_res.insufficient:
-        tr("MTF: insufficient history")
-        if mtf_mode == "gate":
-            an.reason = "Stage 2 (MTF, gate): insufficient MTF history"
-            return an
-    else:
-        tr("MTF: " + " ".join(f"{k}={'-' if v is None else ('PASS' if v else 'fail')}" for k, v in mtf_res.checks().items())
-           + f" points={mtf_res.points:g}")
-        if mtf_res.a is False:
-            an.reason = "Stage 2: MTF-A failed (MTF closed beyond the HTF invalidation level)"
-            tr(an.reason)
-            return an
-        if mtf_mode == "gate" and not (mtf_res.b and mtf_res.c):
-            an.status = "WATCHING"
-            miss = "MTF-B (not at the HTF zone)" if not mtf_res.b else "MTF-C (pullback not ending / counter MSB)"
-            an.reason = f"Stage 2 (gate): {miss}"
-            an.watch = mk_watch("2", miss)
-            tr(an.reason)
-            return an
-
-    # ---- Stage 3 (HARD) ----
-    mtf_zone = mtf_res.zone if (mtf_res.evaluated and mtf_res.b and mtf_res.zone is not None) else None
-    trig, why3 = find_ltf_trigger(L, z.lo, z.hi, mtf_zone, atr_l)
-    if trig is None:
-        an.status = "WATCHING"
-        an.reason = f"Stage 3 (LTF trigger) incomplete: {why3}"
-        an.watch = mk_watch("3", why3)
-        tr(an.reason)
-        return an
-    tr(f"LTF: swept low {fmt_price(s * trig.swept_price)}, MSS close beyond {fmt_price(s * trig.mss_level)} at {fmt_ts(trig.mss_t)}, "
-       f"breaker {fmt_price(rz(trig.bk_lo, trig.bk_hi, s)[0])}–{fmt_price(rz(trig.bk_lo, trig.bk_hi, s)[1])}")
-    an.trigger_key = f"{variant.name}|{direction}|{trig.mss_t}"
-
-    plan, why_p = build_plan(hm, trig)
-    if plan is None:
-        an.reason = f"Risk plan rejected: {why_p}"
-        tr(an.reason)
-        return an
-    if abs(plan.entry - cur) > ENTRY_MAX_DIST_ATR * atr_l:
-        an.status = "WATCHING"
-        an.reason = f"Entry {fmt_price(s * plan.entry)} is > {ENTRY_MAX_DIST_ATR} x ATR(LTF) from price"
-        an.watch = mk_watch("3", "entry too far from price (wait for retrace)")
-        tr(an.reason)
-        return an
-
-    score, bd = compute_score(hm, plan, mtf_res, mtf_mode, WEIGHT_MULT or None)
-    an.score = score
-    tr(f"Score {score:.1f} breakdown={bd}")
-    min_sc = min_score_for(variant.name)
-    if score < min_sc:
-        an.reason = f"Score {score:.1f} < min score {min_sc:g}" + (f" (learned; base {MIN_SCORE:g})" if abs(min_sc - MIN_SCORE) > 1e-9 else "")
-        tr(an.reason)
-        return an
-    alt_score: Optional[float] = None
-    if LEARN_MODE == "on" and (ALT_MULT or WEIGHT_MULT):
-        alt_score = compute_score(hm, plan, mtf_res, mtf_mode, ALT_MULT or None)[0]
-        tr(f"Alt score (other weight set) {alt_score:.1f}")
-
-    rl, rh = rz(hm.range_low, hm.range_high, s)
-    bl, bh = rz(trig.bk_lo, trig.bk_hi, s)
-    mz = None
-    if mtf_zone is not None:
-        mlo, mhi = rz(mtf_zone.lo, mtf_zone.hi, s)
-        mz = {"kind": mtf_zone.kind, "lo": mlo, "hi": mhi}
-    an.status = "SIGNAL"
-    an.signal = {
-        "price": cur_price,
-        "entry": s * plan.entry, "zone_lo": bl, "zone_hi": bh,
-        "sl": s * plan.sl, "tp": s * plan.tp, "rr_tp": plan.rr_tp, "rr_room": plan.rr_room,
-        "score": score, "score_breakdown": bd, "alt_score": alt_score, "weights_ver": WEIGHTS_VER,
-        "mtf_mode": mtf_mode, "mtf_aligned": mtf_res.aligned, "mtf_checks": mtf_res.checks(), "mtf_zone": mz,
-        "htf_map": {"trend": "uptrend" if s > 0 else "downtrend", "range_low": rl, "range_high": rh, "eq": s * hm.eq,
-                    "ote_lo": rz(hm.ote_lo, hm.ote_hi, s)[0], "ote_hi": rz(hm.ote_lo, hm.ote_hi, s)[1], "msb_age": hm.msb_age},
-        "pd_array": {"kind": z.kind, "lo": zl, "hi": zh, "stacked": hm.stacked, "in_ote": hm.in_ote},
-        "liquidity": draw,
-        "ltf_trigger": {"swept": s * trig.swept_price, "mss_level": s * trig.mss_level, "mss_t": trig.mss_t, "breaker_lo": bl, "breaker_hi": bh},
-        "invalidation": s * hm.range_low,
-    }
-    return an
-
-
-# =============================================================================
-# LIFECYCLE
-# =============================================================================
-
-
-def make_signal_record(inst: Instrument, v: Variant, an: Analysis, mode: str, created_ms: int) -> dict:
-    assert an.signal is not None
-    rec = {
-        **SIGNAL_DEFAULTS,
-        **an.signal,
-        "id": f"{inst.id}-{v.name}-{an.direction}-{an.ltf_last_t}",
-        "symbol": inst.id, "label": inst.label, "asset_class": inst.asset_class, "hl_coin": inst.hl_coin, "hl_dex": inst.hl_dex,
-        "direction": an.direction, "profile": v.profile, "variant": v.name, "chain": v.chain, "htf": v.htf, "mtf": v.mtf, "ltf": v.ltf,
-        "mtf_mode": mode, "status": "PENDING_FILL", "created_ms": created_ms, "signal_bar_ms": an.ltf_last_t,
-        "last_checked_ms": an.ltf_last_t, "trigger_key": an.trigger_key, "bars_waited": 0,
-    }
-    return rec
-
-
-def _close(sig: dict, status: str, r: float, t: int, win_type: Optional[str] = None) -> None:
-    sig["status"], sig["result_r"], sig["closed_ms"] = status, r, t
-    sig["win_type"] = win_type or ("SL" if status == "LOSS" else "EXPIRED" if status == "EXPIRED" else None)
-
-
-def step_signal(sig: dict, c: Candle) -> list[str]:
-    """Advance one signal by ONE closed LTF candle.
-    Returns events: FILLED, WIN, LOSS, EXPIRED.  If SL and TP share a candle, SL is assumed first."""
-    s = sign_of(sig["direction"])
-    fc = flip([c], s)[0]
-    entry, sl, tp = s * sig["entry"], s * sig["sl"], s * sig["tp"]
-    ev: list[str] = []
-    st = sig["status"]
-    if st == "PENDING_FILL":
-        sig["bars_waited"] += 1
-        if fc.l <= entry:  # a closed LTF candle traded through the limit
-            sig["status"], sig["filled_ms"] = "ACTIVE", c.t
-            ev.append("FILLED")
-            if fc.l <= sl:  # conservative: stopped inside the fill candle
-                _close(sig, "LOSS", -1.0, c.t)
-                ev.append("LOSS")
-            return ev
-        if fc.h >= tp:
-            _close(sig, "EXPIRED", 0.0, c.t)
-            return ["EXPIRED"]
-        if sig["bars_waited"] >= FILL_EXPIRY_BARS:
-            _close(sig, "EXPIRED", 0.0, c.t)
-            return ["EXPIRED"]
-        return ev
-    if st == "TP1_HIT":  # legacy: the (old) TP1 was already reached -> that is the single TP now
-        _close(sig, "WIN", float(sig["rr_tp"]), c.t, "TP")
-        return ["WIN"]
-    if st == "ACTIVE":
-        if fc.l <= sl:
-            _close(sig, "LOSS", -1.0, c.t)
-            ev.append("LOSS")
-        elif fc.h >= tp:
-            _close(sig, "WIN", float(sig["rr_tp"]), c.t, "TP")
-            ev.append("WIN")
-    return ev
-
-
-def cooldown_key(sig: dict) -> str:
-    return f"{sig['symbol']}|{sig['direction']}|{sig['profile']}"
-
-
-def monitor_active_signals(state: dict, store: CandleStore, tg: Optional["TelegramClient"]) -> int:
-    """Monitor each open signal one closed LTF candle at a time using that signal's own LTF."""
-    resolved = 0
-    for sig in state["signals"]:
-        if sig["status"] not in OPEN_STATES:
-            continue
-        cs = store.closed(sig["hl_coin"], sig["ltf"])
-        for c in [x for x in cs if x.t > sig["last_checked_ms"]]:
-            events = step_signal(sig, c)
-            sig["last_checked_ms"] = c.t
-            for ev in events:
-                if ev == "FILLED":
-                    log.info("%s filled at %s", sig["id"], fmt_ts(c.t))
-                    continue
-                log.info("%s -> %s", sig["id"], ev)
-                if tg is not None:
-                    tg.send(format_lifecycle_message(sig, ev), reply_to=sig.get("tg_message_id"))
-            if sig["status"] in TERMINAL_STATES:
-                stats_on_resolve(state, sig)
-                learn_on_resolve(state, sig)
-                cd_mult = LEARN_THROTTLE_COOLDOWN_MULT if sig["symbol"] in THROTTLED else 1
-                state["cooldowns"][cooldown_key(sig)] = c.t + COOLDOWN_BARS * cd_mult * TF_MS[sig["ltf"]]
-                resolved += 1
-                break
-    return resolved
-
-
-
-# =============================================================================
-# SELF-LEARNING
-# =============================================================================
-# Target: WIN = TP reached before the SL.  Everything is slow, bounded and reversible.
-
-
-def learn_on_resolve(state: dict, sig: dict) -> None:
-    """Append one compact outcome record (WIN / LOSS only; EXPIRED = never filled = no outcome)."""
-    if LEARN_MODE != "on" or sig["status"] not in ("WIN", "LOSS"):
-        return
-    L = state["learn"]
-    bd = sig.get("score_breakdown") or {}
-    L["log"].append({
-        "id": sig["id"], "t": sig.get("closed_ms"), "sym": sig["symbol"], "var": sig["variant"], "dir": sig["direction"],
-        "mode": sig.get("mtf_mode", "bonus"), "score": sig["score"], "alt": sig.get("alt_score"), "ver": sig.get("weights_ver", 0),
-        "c": {k: (1 if bd[k] > 0 else 0) for k in LEARNABLE if k in bd},
-        "win": 1 if sig["status"] == "WIN" else 0, "r": float(sig.get("result_r") or 0.0), "wt": sig.get("win_type"),
-    })
-    L["resolved_total"] += 1
-    if len(L["log"]) > LEARN_LOG_MAX:
-        L["log"] = L["log"][-LEARN_LOG_MAX:]
-
-
-def auc(scores: list[float], wins: list[int]) -> Optional[float]:
-    """P(score of a random winner > score of a random loser); 0.5 = no skill.  None if one class is empty."""
-    pos = [s for s, w in zip(scores, wins) if w]
-    neg = [s for s, w in zip(scores, wins) if not w]
-    if not pos or not neg:
-        return None
-    gt = sum(1.0 if p > n else 0.5 if p == n else 0.0 for p in pos for n in neg)
-    return gt / (len(pos) * len(neg))
-
-
-def _avg_r(trades: list[dict]) -> float:
-    return sum(t["r"] for t in trades) / len(trades) if trades else 0.0
-
-
-def _rescale(mult: dict[str, float]) -> dict[str, float]:
-    """Keep the total score budget at 100: learnable weights are rescaled, fixed ones are untouched; bounds enforced."""
-    target = sum(BASE_WEIGHTS[k] for k in LEARNABLE)
-    m = {k: mult.get(k, 1.0) for k in LEARNABLE}
-    for _ in range(6):
-        cur = sum(BASE_WEIGHTS[k] * m[k] for k in LEARNABLE)
-        f = target / cur if cur > 0 else 1.0
-        m = {k: min(LEARN_MULT_MAX, max(LEARN_MULT_MIN, m[k] * f)) for k in LEARNABLE}
-    return {k: round(v, 4) for k, v in m.items()}
-
-
-def _update_weights(L: dict) -> list[str]:
-    win = L["log"][-LEARN_WINDOW:]
-    if len(win) < LEARN_MIN_SAMPLE:
-        return []
-    W = L["weights"]
-    mult = {k: W["mult"].get(k, 1.0) for k in LEARNABLE}
-    pending: dict[str, int] = W["pending"]
-    p0 = sum(t["win"] for t in win) / len(win)
-    new = dict(mult)
-    for c in LEARNABLE:
-        on = [t for t in win if t["c"].get(c) == 1]
-        off = [t for t in win if t["c"].get(c) == 0]
-        if len(on) < LEARN_MIN_SIDE or len(off) < LEARN_MIN_SIDE:
-            pending.pop(c, None)
-            continue
-        r_on = (sum(t["win"] for t in on) + LEARN_PRIOR_K * p0) / (len(on) + LEARN_PRIOR_K)
-        r_off = (sum(t["win"] for t in off) + LEARN_PRIOR_K * p0) / (len(off) + LEARN_PRIOR_K)
-        target = min(LEARN_MULT_MAX, max(LEARN_MULT_MIN, 1.0 + LEARN_GAIN * (r_on - r_off)))
-        delta = target - mult[c]
-        sign = 1 if delta > 0.01 else -1 if delta < -0.01 else 0
-        if sign == 0:
-            pending.pop(c, None)
-            continue
-        if pending.get(c) == sign:  # same direction in two consecutive updates -> apply one bounded step
-            new[c] = mult[c] + max(-LEARN_STEP, min(LEARN_STEP, delta))
+            try:
+                with open(path, "r") as f:
+                    st = json.load(f)
+                if not isinstance(st, dict) or "schema" not in st:
+                    raise ValueError("bad structure")
+                if st["schema"] > SCHEMA_VERSION:
+                    raise ValueError("newer schema")
+                self.s = self.migrate(st)
+                if path.endswith(".bak"):
+                    self.fatal_notes.append("State file was corrupt; restored from backup.")
+                return
+            except Exception as e:
+                log.error("State load failed (%s): %s", path, e)
+        if os.path.exists(STATE_FILE) or os.path.exists(STATE_FILE + ".bak"):
+            self.fatal_notes.append("State corrupt and unrecoverable; started with fresh state.")
+        self.s = self.new_state()
+
+    def save_state(self):
+        self.s["ver"] += 1
+        tmp = STATE_FILE + ".tmp"
+        data = json.dumps(self.s, separators=(",", ":"))
+        with open(tmp, "w") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.exists(STATE_FILE):
+            try:
+                shutil.copyfile(STATE_FILE, STATE_FILE + ".bak")
+            except Exception as e:
+                log.warning("Backup failed: %s", e)
+        os.replace(tmp, STATE_FILE)
+
+    # ---------------- hyperliquid ----------------
+    def hl_post(self, payload, tries=4):
+        last = None
+        for a in range(tries):
+            gap = 0.3 - (time.time() - self.last_req)
+            if gap > 0:
+                time.sleep(gap)
+            try:
+                req = urllib.request.Request(HL_URL, data=json.dumps(payload).encode(),
+                                             headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    body = r.read()
+                self.last_req = time.time()
+                return json.loads(body)
+            except urllib.error.HTTPError as e:
+                self.last_req = time.time()
+                last = f"HTTP {e.code}"
+                if e.code not in (429, 500, 502, 503, 504):
+                    break
+            except Exception as e:
+                self.last_req = time.time()
+                last = repr(e)
+            time.sleep(min(30, 2.0 * (1.8 ** a) + random.random()))
+        raise RuntimeError(f"Hyperliquid request failed: {last}")
+
+    def validate_instrument(self):
+        meta = self.hl_post({"type": "meta", "dex": DEX})
+        for u in meta.get("universe", []):
+            name = str(u.get("name", "")).upper()
+            if name in (COIN.upper(), "GOLD") and not u.get("isDelisted"):
+                return True
+        return False
+
+    @staticmethod
+    def valid_row(r):
+        try:
+            o, h, l, c, v = r[CO], r[CH], r[CL], r[CC], r[CV]
+            if not all(math.isfinite(z) for z in (o, h, l, c, v)):
+                return False
+            return min(o, h, l, c) > 0 and v >= 0 and h >= max(o, c, l) and l <= min(o, c, h)
+        except Exception:
+            return False
+
+    def fetch_tf(self, tf):
+        ms = TF_MS[tf]
+        rows = self.s["cache"].get(tf, [])
+        need = CACHE_LEN[tf]
+        if rows and self.now - rows[-1][0] <= need * ms:
+            start = rows[-1][0]
         else:
-            pending[c] = sign
-    new = _rescale(new)
-    if any(abs(new[k] - mult[k]) > 1e-6 for k in LEARNABLE):
-        W["mult"], W["ver"] = new, W["ver"] + 1
-        moved = ", ".join(f"{k} x{new[k]:.2f}" for k in LEARNABLE if abs(new[k] - mult[k]) > 1e-6)
-        return [f"weights v{W['ver']} ({LEARN_WEIGHTS}): {moved}"]
-    return []
+            start, rows = self.now - need * ms, []
+        data = self.hl_post({"type": "candleSnapshot",
+                             "req": {"coin": COIN, "interval": tf, "startTime": int(start), "endTime": int(self.now)}})
+        if not isinstance(data, list):
+            raise RuntimeError("unexpected candle payload")
+        merged = {r[0]: r for r in rows}
+        bad = 0
+        for x in data:
+            try:
+                r = [int(x["t"]), float(x["o"]), float(x["h"]), float(x["l"]), float(x["c"]), float(x["v"])]
+            except Exception:
+                bad += 1
+                continue
+            if r[0] + ms > self.now:
+                continue
+            if not self.valid_row(r):
+                bad += 1
+                continue
+            merged[r[0]] = r
+        out = [merged[k] for k in sorted(merged)][-need:]
+        if data and bad / max(len(data), 1) > 0.05:
+            raise RuntimeError(f"{tf}: {bad} invalid candles of {len(data)}")
+        self.s["cache"][tf] = out
+        return out
 
+    def check_quality(self, tf, rows):
+        ms = TF_MS[tf]
+        if len(rows) < MIN_BARS[tf]:
+            return f"{tf}: insufficient history ({len(rows)})"
+        age = self.now - (rows[-1][0] + ms)
+        if age > 2 * ms + 600000:
+            return f"{tf}: stale ({age // 60000} min old)"
+        w = rows[-100:]
+        span = (w[-1][0] - w[0][0]) // ms + 1
+        if (span - len(w)) / span > 0.15:
+            return f"{tf}: too many gaps"
+        w12 = rows[-12:]
+        if (w12[-1][0] - w12[0][0]) // ms + 1 - len(w12) > 2:
+            return f"{tf}: recent gaps"
+        for i in range(1, len(w)):
+            if abs(w[i][CC] / w[i - 1][CC] - 1) > 0.10:
+                return f"{tf}: abnormal price jump"
+        return None
 
-def _update_min_scores(L: dict) -> list[str]:
-    out: list[str] = []
-    for v in sorted({t["var"] for t in L["log"]}):
-        tr = [t for t in L["log"] if t["var"] == v][-LEARN_VARIANT_WINDOW:]
-        if len(tr) < LEARN_VARIANT_MIN:
-            continue
-        avg = _avg_r(tr)
-        cur = L["min_score"].get(v, MIN_SCORE)
-        new = cur
-        if avg < 0.0:
-            new = min(MIN_SCORE + LEARN_MIN_SCORE_MAX_RAISE, cur + 2.0)
-        elif avg > 0.15:
-            new = max(MIN_SCORE, cur - 1.0)  # never below the configured MIN_SCORE
-        if abs(new - cur) > 1e-9:
-            if new <= MIN_SCORE + 1e-9:
-                L["min_score"].pop(v, None)
-            else:
-                L["min_score"][v] = new
-            out.append(f"min score {v}: {cur:g} -> {new:g} (avgR {avg:+.2f} over {len(tr)})")
-    return out
+    def update_data(self):
+        reasons, raw = [], {}
+        try:
+            if not self.validate_instrument():
+                reasons.append(f"{COIN} not available on Hyperliquid")
+        except Exception as e:
+            reasons.append(f"instrument validation failed: {e}")
+        for tf in TF_MS:
+            try:
+                rows = self.fetch_tf(tf)
+            except Exception as e:
+                rows = self.s["cache"].get(tf, [])
+                reasons.append(f"{tf}: fetch failed ({e})")
+            raw[tf] = rows
+            q = self.check_quality(tf, rows)
+            if q:
+                reasons.append(q)
+        try:
+            bk = self.hl_post({"type": "l2Book", "coin": COIN}, tries=2)
+            bids, asks = bk["levels"][0], bk["levels"][1]
+            self.spread = max(0.0, float(asks[0]["px"]) - float(bids[0]["px"]))
+        except Exception:
+            self.spread = None
+        return raw, reasons
 
-
-def _update_throttles(L: dict, now_ms: int) -> list[str]:
-    out: list[str] = []
-    for sym in sorted({t["sym"] for t in L["log"]}):
-        if sym in L["throttle"]:
-            continue
-        all_sym = [t for t in L["log"] if t["sym"] == sym]
-        tr = all_sym[-LEARN_THROTTLE_WINDOW:]
-        if len(tr) < LEARN_THROTTLE_WINDOW:
-            continue
-        if len(all_sym) - L["throttle_n"].get(sym, -10**6) < LEARN_THROTTLE_WINDOW // 3:
-            continue  # just came off a throttle: judge it on fresh trades, not the same stale ones
-        avg = _avg_r(tr)
-        if avg < LEARN_THROTTLE_MAX_AVG_R:
-            L["throttle_n"][sym] = len(all_sym)
-            L["throttle"][sym] = {"until_ms": now_ms + LEARN_THROTTLE_DAYS * DAY_MS, "avg_r": round(avg, 3)}
-            out.append(f"throttle {sym}: avgR {avg:+.2f} over last {len(tr)} -> needs score >= {MIN_SCORE + LEARN_THROTTLE_SCORE_BONUS:g} for {LEARN_THROTTLE_DAYS}d")
-    return out
-
-
-def _eval_breaker(L: dict, now_ms: int) -> list[str]:
-    b = L["breaker"]
-    if b["until_ms"] > now_ms:
-        return []
-    if b["until_ms"] and not b.get("announced_end"):
-        b["announced_end"] = True
-        return ["circuit breaker expired: learning resumes"]
-    if len(L["log"]) < LEARN_BREAKER_WINDOW:
-        return []
-    if b["until_ms"] and L["resolved_total"] - b["n_at_trip"] < LEARN_BREAKER_MIN_NEW:
-        return []  # recovered recently: wait for fresh trades before judging again
-    avg = _avg_r(L["log"][-LEARN_BREAKER_WINDOW:])
-    if avg < LEARN_BREAKER_MAX_AVG_R:
-        L["breaker"] = {"until_ms": now_ms + LEARN_BREAKER_HOURS * 3_600_000, "n_at_trip": L["resolved_total"], "avg_r": round(avg, 3)}
-        return [f"CIRCUIT BREAKER: avgR {avg:+.2f} over last {LEARN_BREAKER_WINDOW} -> learning frozen, default weights, +{LEARN_BREAKER_SCORE_BUMP:g} min score for {LEARN_BREAKER_HOURS}h"]
-    return []
-
-
-def breaker_active(state: dict, now_ms: int) -> bool:
-    return LEARN_GUARDS == "on" and state["learn"]["breaker"]["until_ms"] > now_ms
-
-
-def learning_update(state: dict, now_ms: int) -> list[str]:
-    """One learning pass (called once per live scan after trades were resolved).  Returns human-readable change lines."""
-    if LEARN_MODE != "on":
-        return []
-    L, msgs = state["learn"], []
-    for sym in [s for s, v in L["throttle"].items() if v["until_ms"] <= now_ms]:
-        del L["throttle"][sym]
-        msgs.append(f"throttle {sym} expired")
-    if LEARN_GUARDS == "on":
-        msgs += _eval_breaker(L, now_ms)
-    if L["resolved_total"] - L["n_at_update"] < LEARN_UPDATE_EVERY:
-        return msgs
-    L["n_at_update"] = L["resolved_total"]
-    if breaker_active(state, now_ms):
-        return msgs  # frozen
-    if LEARN_WEIGHTS != "off":
-        msgs += _update_weights(L)
-    if LEARN_GUARDS == "on":
-        msgs += _update_min_scores(L)
-        msgs += _update_throttles(L, now_ms)
-    return msgs
-
-
-def apply_learning_to_runtime(state: dict, now_ms: int) -> None:
-    """Load what has been learned into the module-level runtime knobs used by analyze_setup / signal_blocked."""
-    global WEIGHT_MULT, ALT_MULT, MIN_SCORE_BY_VARIANT, SCORE_BUMP, THROTTLED, WEIGHTS_VER
-    WEIGHT_MULT, ALT_MULT, MIN_SCORE_BY_VARIANT, SCORE_BUMP, THROTTLED, WEIGHTS_VER = {}, {}, {}, 0.0, {}, 0
-    if LEARN_MODE != "on":
-        return
-    L = state["learn"]
-    mult = dict(L["weights"]["mult"])
-    brk = breaker_active(state, now_ms)
-    if LEARN_WEIGHTS == "live" and not brk:
-        WEIGHT_MULT, ALT_MULT = mult, {}  # live uses learned; ALT = defaults (baseline comparison)
-        WEIGHTS_VER = L["weights"]["ver"]
-    elif LEARN_WEIGHTS == "shadow":
-        WEIGHT_MULT, ALT_MULT = {}, mult  # live uses defaults; ALT = learned (shadow)
-        WEIGHTS_VER = L["weights"]["ver"]
-    if LEARN_GUARDS == "on":
-        MIN_SCORE_BY_VARIANT = dict(L["min_score"])
-        THROTTLED = {s: v["until_ms"] for s, v in L["throttle"].items() if v["until_ms"] > now_ms}
-        SCORE_BUMP = LEARN_BREAKER_SCORE_BUMP if brk else 0.0
-
-
-def build_learning_report(state: dict, now_ms: Optional[int] = None) -> list[str]:
-    now_ms = now_ms or int(time.time() * 1000)
-    L = state["learn"]
-    log_ = L["log"]
-    out = [f"Learning: mode={LEARN_MODE} weights={LEARN_WEIGHTS} guards={LEARN_GUARDS} | outcomes logged: {L['resolved_total']} (kept {len(log_)})"]
-    if log_:
-        wins = [t for t in log_ if t["win"]]
-        wt: dict[str, int] = {}
-        for t in wins:
-            wt[t.get("wt") or "?"] = wt.get(t.get("wt") or "?", 0) + 1
-        out.append(f"Wins by type: " + ", ".join(f"{k} {v}" for k, v in sorted(wt.items())) + f" | losses {len(log_) - len(wins)} | avgR {_avg_r(log_):+.2f}")
-    m = L["weights"]["mult"]
-    if m:
-        out.append(f"Weight multipliers (v{L['weights']['ver']}): " + ", ".join(f"{k} x{m[k]:.2f}" for k in LEARNABLE if k in m and abs(m[k] - 1) > 1e-6))
-    else:
-        out.append(f"Weight multipliers: defaults (need {LEARN_MIN_SAMPLE} trades, {LEARN_MIN_SIDE}+ with and without each component)")
-    paired = [t for t in log_ if t.get("alt") is not None]
-    if len(paired) >= 10:
-        a_live = auc([t["score"] for t in paired], [t["win"] for t in paired])
-        a_alt = auc([t["alt"] for t in paired], [t["win"] for t in paired])
-        if a_live is not None and a_alt is not None:
-            line = f"Score skill (AUC, 0.5 = none) over {len(paired)} trades: live {a_live:.2f} vs alternate {a_alt:.2f}"
-            if LEARN_WEIGHTS == "shadow" and len(paired) >= LEARN_PROMOTE_MIN_N and a_alt >= a_live + LEARN_PROMOTE_AUC_GAIN:
-                line += "  -> learned weights look better: consider LEARN_WEIGHTS=live"
-            out.append(line)
-    if L["min_score"]:
-        out.append("Learned min scores: " + ", ".join(f"{k} {v:g}" for k, v in sorted(L["min_score"].items())))
-    thr = {s: v for s, v in L["throttle"].items() if v["until_ms"] > now_ms}
-    if thr:
-        out.append("Throttled: " + ", ".join(f"{s} (avgR {v['avg_r']:+.2f}, {max(0, (v['until_ms'] - now_ms) // DAY_MS)}d left)" for s, v in sorted(thr.items())))
-    if L["breaker"]["until_ms"] > now_ms:
-        out.append(f"CIRCUIT BREAKER active (avgR {L['breaker']['avg_r']:+.2f}) until {fmt_ts(L['breaker']['until_ms'])}")
-    return out
-
-
-# =============================================================================
-# TELEGRAM
-# =============================================================================
-
-
-def esc(text: Any) -> str:
-    t = str(text)
-    for ch in ("_", "*", "`", "["):
-        t = t.replace(ch, "\\" + ch)
-    return t
-
-
-class TelegramClient:
-    def __init__(self, token: str, chat_id: str) -> None:
-        self.token, self.chat_id = token, chat_id
-        self.session = requests.Session()
-
-    @classmethod
-    def from_env(cls) -> "TelegramClient":
-        tok, chat = os.environ.get("TG_BOT_TOKEN", "").strip(), os.environ.get("TG_CHAT_ID", "").strip()
+    # ---------------- telegram ----------------
+    def tg_send(self, text):
+        tok, chat = os.environ.get("TG_BOT_TOKEN"), os.environ.get("TG_CHAT_ID")
         if not tok or not chat:
-            raise RuntimeError("TG_BOT_TOKEN and TG_CHAT_ID environment variables are required")
-        return cls(tok, chat)
-
-    def send(self, text: str, reply_to: Optional[int] = None) -> Optional[int]:
-        payload: dict[str, Any] = {"chat_id": self.chat_id, "text": text[:4000], "parse_mode": "Markdown", "disable_web_page_preview": True}
-        if reply_to:
-            payload["reply_to_message_id"] = reply_to
-            payload["allow_sending_without_reply"] = True
-        for attempt in range(3):
-            try:
-                r = self.session.post(f"https://api.telegram.org/bot{self.token}/sendMessage", json=payload, timeout=15)
-                if r.status_code == 400 and payload.get("parse_mode"):
-                    payload.pop("parse_mode")  # malformed Markdown: resend as plain text
-                    continue
-                if r.status_code == 429:
-                    time.sleep(float(r.json().get("parameters", {}).get("retry_after", 2)))
-                    continue
-                r.raise_for_status()
-                return int(r.json()["result"]["message_id"])
-            except (requests.RequestException, ValueError, KeyError) as e:
-                log.warning("telegram send failed (%s), attempt %d", e, attempt + 1)
-                time.sleep(1.5 * (attempt + 1))
-        return None
-
-
-def _checks_line(sig: dict) -> str:
-    ch = sig.get("mtf_checks") or {}
-    names = {"A": "A invalidation", "B": "B at zone", "C": "C pullback end", "D": "D MSS", "E": "E MTF array"}
-    parts = []
-    for k in "ABCDE":
-        v = ch.get(k)
-        parts.append(f"{k}{'✅' if v else ('➖' if v is None else '❌')}")
-    return " ".join(parts)
-
-
-def format_signal_message(sig: dict) -> str:
-    d = sig["direction"]
-    icon = "🟢" if d == "LONG" else "🔴"
-    p = fmt_price
-    hm, pd, lt = sig["htf_map"], sig["pd_array"], sig["ltf_trigger"]
-    L = [f"{icon} *{d}* — *{esc(sig['label'])}* ({esc(sig['symbol'])})", f"*Profile:* {esc(sig['chain'])}  [{esc(sig['variant'])}]"]
-    if sig["mtf_mode"] != "off":
-        L.append("✅ 3-TF ALIGNED" if sig["mtf_aligned"] else "⚠️ 2-TF (MTF not aligned)")
-    L += [f"*Score:* {sig['score']:.0f}/100   *Price:* {p(sig['price'])}", "",
-          f"*HTF map ({esc(sig['htf'])}):* {hm['trend']}, range {p(hm['range_low'])}–{p(hm['range_high'])}, EQ {p(hm['eq'])}, "
-          f"OTE {p(hm['ote_lo'])}–{p(hm['ote_hi'])}",
-          f"*PD array:* {pd['kind']} {p(pd['lo'])}–{p(pd['hi'])} (stacked {pd['stacked']}, OTE {'yes' if pd['in_ote'] else 'no'})"]
-    if sig["mtf_mode"] == "off":
-        L.append("*MTF:* off")
-    else:
-        mz = sig.get("mtf_zone")
-        L.append(f"*MTF ({esc(sig['mtf'])}, {sig['mtf_mode']}):* {_checks_line(sig)}" + (f" | {mz['kind']} {p(mz['lo'])}–{p(mz['hi'])}" if mz else ""))
-    L += [f"*Liquidity:* {esc(sig['liquidity'])}",
-          f"*LTF trigger ({esc(sig['ltf'])}):* swept {p(lt['swept'])}, MSS close beyond {p(lt['mss_level'])}, breaker {p(lt['breaker_lo'])}–{p(lt['breaker_hi'])}",
-          "",
-          f"*ENTRY (limit, 50%):* {cp(sig['entry'])}  (zone {p(sig['zone_lo'])}–{p(sig['zone_hi'])})",
-          f"*SL:* {cp(sig['sl'])}",
-          f"*TP:* {cp(sig['tp'])} ({sig['rr_tp']:.2f}R)"]
-    word = "below" if d == "LONG" else "above"
-    L.append(f"*Invalidation:* HTF close {word} {p(sig['invalidation'])}")
-    L.append(f"_Fill expires after {FILL_EXPIRY_BARS} {esc(sig['ltf'])} bars. Decision support only._")
-    return "\n".join(L)
-
-
-def format_lifecycle_message(sig: dict, event: str) -> str:
-    p = fmt_price
-    head = f"*{esc(sig['label'])}* {sig['direction']} {esc(sig['chain'])}"
-    if event == "WIN":
-        return f"✅ {head}\nWIN — TP hit at {p(sig['tp'])} ({sig['result_r']:+.2f}R)"
-    if event == "LOSS":
-        return f"❌ {head}\nLOSS — stopped out at {p(sig['sl'])} (-1.00R)"
-    return f"⌛ {head}\nEXPIRED — entry not filled (or TP reached before fill). Excluded from stats."
-
-
-def _agg(recs: list[dict]) -> dict[str, float]:
-    b = new_bucket()
-    for r in recs:
-        if r["status"] == "WIN":
-            b["wins"] += 1
-            b["gross_profit_r"] += float(r["result_r"] or 0)
-        elif r["status"] == "LOSS":
-            b["losses"] += 1
-            b["gross_loss_r"] += abs(float(r["result_r"] or 0))
-        elif r["status"] == "EXPIRED":
-            b["expired"] += 1
-            continue
-        else:
-            continue
-        b["sum_r"] += float(r["result_r"] or 0)
-        if r.get("filled_ms") and r.get("closed_ms"):
-            b["sum_hold_minutes"] += max(0, (r["closed_ms"] - r["filled_ms"]) / 60000)
-    return b
-
-
-def _fmt_stats(b: dict) -> str:
-    n = b["wins"] + b["losses"]
-    wr = f"{b['wins'] / n * 100:.0f}%" if n else "–"
-    pf = "∞" if b["gross_loss_r"] == 0 and b["gross_profit_r"] > 0 else (f"{b['gross_profit_r'] / b['gross_loss_r']:.2f}" if b["gross_loss_r"] else "–")
-    avg = f"{b['sum_r'] / n:+.2f}R" if n else "–"
-    hold = f"{b['sum_hold_minutes'] / n / 60:.1f}h" if n else "–"
-    return f"{b['wins']}W/{b['losses']}L, WR {wr}, PF {pf}, avgR {avg}, hold {hold}"
-
-
-def build_daily_summary(state: dict, now_ms: int) -> str:
-    since = now_ms - DAY_MS
-    sigs = state["signals"]
-    created = [s for s in sigs if s.get("created_ms", 0) >= since]
-    resolved = [s for s in sigs if s["status"] in TERMINAL_STATES and (s.get("closed_ms") or 0) >= since]
-    tot = _agg(resolved)
-    L = ["📊 *Daily summary (last 24h)*",
-         f"Signals: {len(created)} | Wins {int(tot['wins'])} | Losses {int(tot['losses'])} | Expired {int(tot['expired'])}",
-         _fmt_stats(tot), ""]
-
-    def group(title: str, keyfn: Callable[[dict], str]) -> None:
-        keys = sorted({keyfn(r) for r in resolved})
-        if not keys:
-            return
-        L.append(f"*{title}*")
-        for k in keys:
-            L.append(f"• {esc(k)}: {_fmt_stats(_agg([r for r in resolved if keyfn(r) == k]))}")
-
-    group("By direction", lambda r: r["direction"])
-    group("By profile", lambda r: r["profile"])
-    group("By score bucket", lambda r: score_bucket(r["score"]))
-    group("By alignment", lambda r: "3-TF aligned" if r.get("mtf_aligned") else "not aligned")
-    group("By outcome type", lambda r: r.get("win_type") or r["status"])
-    t = state["totals"]
-    L += ["", f"_Lifetime:_ {int(t['signals'])} signals — {_fmt_stats(t)}"]
-    if LEARN_MODE == "on":
-        L += ["", "*Learning*"] + [esc(x) for x in build_learning_report(state, now_ms)]
-    return "\n".join(L)
-
-
-def build_watch_digest(state: dict) -> Optional[str]:
-    items = [w for w in state["watching"].values() if w.get("near")]
-    if not items:
-        return None
-    L = ["👀 *Watching digest*"]
-    for w in sorted(items, key=lambda x: (x["label"], x["direction"])):
-        L.append(f"• *{esc(w['label'])}* {w['direction']} {esc(w['chain'])} — {w['zone_kind']} {fmt_price(w['zone_lo'])}–{fmt_price(w['zone_hi'])} "
-                 f"(stage {w['stage']} missing: {esc(w['missing'])})")
-    return "\n".join(L)
-
-
-# =============================================================================
-# MAIN  (scan orchestration, explain)
-# =============================================================================
-
-
-def validate_watchlist(client: HyperliquidClient) -> tuple[list[Instrument], dict[str, float], list[str]]:
-    """Check each coin exists in the HL universe; skip + report the rest. Returns (valid, marks, skipped msgs)."""
-    valid: list[Instrument] = []
-    marks: dict[str, float] = {}
-    skipped: list[str] = []
-    universes: dict[str, Optional[set[str]]] = {}
-    for dex in sorted({i.hl_dex for i in WATCHLIST}):
-        try:
-            names, mk = client.meta_and_ctxs(dex)
-            universes[dex] = set(names)
-            marks.update(mk)
-        except Exception as e:  # noqa: BLE001
-            universes[dex] = None
-            log.error("universe fetch failed for dex '%s': %s", dex or "core", e)
-    for inst in WATCHLIST:
-        uni = universes.get(inst.hl_dex)
-        if uni is None:
-            skipped.append(f"{inst.label}: universe for dex '{inst.hl_dex or 'core'}' unavailable")
-        elif inst.hl_coin not in uni:
-            skipped.append(f"{inst.label}: coin '{inst.hl_coin}' not found in the Hyperliquid universe")
-        else:
-            valid.append(inst)
-    return valid, marks, skipped
-
-
-def select_instruments(valid: list[Instrument], symbol: Optional[str]) -> list[Instrument]:
-    if not symbol:
-        return valid
-    q = symbol.strip().upper()
-    out = [i for i in valid if q in (i.id.upper(), i.label.upper(), i.hl_coin.upper(), i.hl_coin.split(":")[-1].upper())]
-    if not out:
-        raise SystemExit(f"Symbol '{symbol}' not on the (valid) watchlist: {[i.label for i in valid]}")
-    return out
-
-
-def needed_frames(variants: list[Variant], mtf_mode: str) -> set[str]:
-    tfs: set[str] = set()
-    for v in variants:
-        tfs.update({v.htf, v.ltf})
-        if mtf_mode != "off":
-            tfs.add(v.mtf)
-    return tfs
-
-
-def evaluate_symbol(inst: Instrument, variants: list[Variant], store: CandleStore, mtf_mode: str, directions: tuple[str, ...],
-                    last_eval: dict, marks: dict[str, float], now_ms: int, force: bool = False) -> list[dict]:
-    out: list[dict] = []
-    for v in variants:
-        try:
-            htf = store.closed(inst.hl_coin, v.htf)
-            ltf = store.closed(inst.hl_coin, v.ltf)
-            mtf = store.closed(inst.hl_coin, v.mtf) if mtf_mode != "off" else None
-            if len(htf) < MIN_HISTORY:
-                log.info("%s %s: insufficient HTF history (%d %s candles) - variant skipped", inst.label, v.name, len(htf), v.htf)
-                continue
-            if len(ltf) < MIN_HISTORY:
-                log.info("%s %s: insufficient LTF history - variant skipped", inst.label, v.name)
-                continue
-            if is_stale(ltf, v.ltf, now_ms) or is_stale(htf, v.htf, now_ms):
-                log.warning("%s %s: stale feed - skipped", inst.label, v.name)
-                continue
-            if mtf_mode == "gate" and (mtf is None or len(mtf) < MIN_HISTORY):
-                log.info("%s %s: insufficient MTF history in gate mode - skipped", inst.label, v.name)
-                continue
-            if mtf_mode == "bonus" and (mtf is None or len(mtf) < MIN_HISTORY):
-                log.info("%s %s: insufficient MTF history - MTF score 0, mtf_aligned False", inst.label, v.name)
-            ek = f"{inst.id}|{v.name}|{mtf_mode}"
-            if not force and last_eval.get(ek) == ltf[-1].t:
-                continue  # no new closed LTF candle since the last evaluation
-            cur = marks.get(inst.hl_coin) or ltf[-1].c
-            cache: dict = {}
-            ans = {d: analyze_setup(d, v, htf, mtf, ltf, cur, mtf_mode, cache) for d in directions}
-            out.append({"inst": inst, "variant": v, "ltf_t": ltf[-1].t, "ek": ek, "analyses": ans})
-        except Exception as e:  # noqa: BLE001  never crash the scan for one symbol
-            log.exception("%s %s: evaluation error: %s", inst.label, v.name, e)
-    return out
-
-
-def run_scan(args: argparse.Namespace, mtf_mode: str, directions: tuple[str, ...], variants: list[Variant]) -> int:
-    dry = args.dry_run
-    ss = StateStore(STATE_FILE)
-    if not dry and not ss.acquire():
-        log.warning("another run holds the state lock - exiting cleanly")
-        return 0
-    try:
-        tg = None if dry else TelegramClient.from_env()  # raises if env vars missing
-        state = ss.load()
-        now_ms = int(time.time() * 1000)
-        apply_learning_to_runtime(state, now_ms)
-        client = HyperliquidClient()
-        valid, marks, skipped = validate_watchlist(client)
-        for msg in skipped:
-            log.warning("SKIPPED (not in HL universe): %s", msg)
-            if tg and msg not in state["reported_skipped"]:
-                tg.send(f"⚠️ Watchlist skip: {esc(msg)}")
-                state["reported_skipped"].append(msg)
-        insts = select_instruments(valid, args.symbol)
-        if args.profile:
-            variants = [v for v in variants if v.profile == args.profile.upper()]
-            if not variants:
-                raise SystemExit(f"No enabled variant for profile {args.profile}")
-        log.info("scan: %d symbols, variants=%s, mtf_mode=%s, directions=%s", len(insts), [v.name for v in variants], mtf_mode, directions)
-
-        store = CandleStore(CANDLE_CACHE_FILE)
-        tasks: set[tuple[str, str]] = {(i.hl_coin, tf) for i in insts for tf in needed_frames(variants, mtf_mode)}
-        for sg in state["signals"]:  # open signals' LTF candles are always fetched (monitoring, incl. orphans)
-            if sg["status"] in OPEN_STATES:
-                tasks.add((sg["hl_coin"], sg["ltf"]))
-
-        def fetch(task: tuple[str, str]) -> None:
-            try:
-                store.refresh(client, task[0], task[1], now_ms)
-            except Exception as e:  # noqa: BLE001
-                log.warning("candle fetch failed %s %s: %s", task[0], task[1], e)
-
-        with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as ex:
-            list(ex.map(fetch, sorted(tasks)))
-        store.save()
-
-        if dry:
-            log.info("dry-run: lifecycle monitoring skipped (no state writes)")
-        else:
-            monitor_active_signals(state, store, tg)
-            changes = learning_update(state, now_ms)
-            if changes:
-                for ch in changes:
-                    log.info("LEARN: %s", ch)
-                if tg:
-                    tg.send("🧠 *Learning update*\n" + "\n".join("• " + esc(c) for c in changes))
-            apply_learning_to_runtime(state, now_ms)  # new weights / thresholds apply to this scan's evaluation
-
-        with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as ex:
-            results = [r for sub in ex.map(lambda i: evaluate_symbol(i, variants, store, mtf_mode, directions, state["last_eval"], marks, now_ms), insts)
-                       for r in sub]
-
-        candidates: list[tuple[dict, Analysis]] = []
-        for r in results:
-            inst, v = r["inst"], r["variant"]
-            state["last_eval"][r["ek"]] = r["ltf_t"]
-            for d, an in r["analyses"].items():
-                wk = f"{inst.id}|{v.name}|{d}"
-                if an.status == "WATCHING" and an.watch:
-                    state["watching"][wk] = {**an.watch, "symbol": inst.id, "label": inst.label, "ts": now_ms}
-                else:
-                    state["watching"].pop(wk, None)
-                if an.status == "SIGNAL":
-                    candidates.append((r, an))
-                else:
-                    log.info("%s %s %s: %s %s", inst.label, v.name, d, an.status, an.reason)
-
-        # dedup across variants: same symbol + direction + profile -> highest score only
-        best: dict[tuple, tuple[dict, Analysis]] = {}
-        for r, an in candidates:
-            k = (r["inst"].id, an.direction, r["variant"].profile)
-            if k not in best or an.score > best[k][1].score:
-                best[k] = (r, an)
-        emitted = 0
-        for r, an in sorted(best.values(), key=lambda x: -x[1].score):
-            inst, v = r["inst"], r["variant"]
-            reason = signal_blocked(state, inst, v, an)
-            if reason:
-                log.info("%s %s %s blocked: %s", inst.label, v.name, an.direction, reason)
-                continue
-            rec = make_signal_record(inst, v, an, mtf_mode, now_ms)
-            msg = format_signal_message(rec)
-            if dry:
-                print("\n" + "=" * 70 + "\n" + msg.replace("\\", "") + "\n" + "=" * 70)
+            log.warning("Telegram credentials missing; message dropped")
+            return "nocfg"
+        url = f"https://api.telegram.org/bot{tok}/sendMessage"
+        for mode in ("HTML", None):
+            payload = {"chat_id": chat, "disable_web_page_preview": True}
+            if mode:
+                payload["parse_mode"] = mode
+                payload["text"] = text[:4000]
             else:
-                rec["tg_message_id"] = tg.send(msg) if tg else None
-            state["signals"].append(rec)
-            state["triggers_seen"][an.trigger_key + "|" + inst.id] = now_ms
-            stats_on_emit(state, rec)
-            emitted += 1
-            log.info("SIGNAL %s %s %s score=%.0f", inst.label, an.direction, v.chain, an.score)
+                payload["text"] = re.sub(r"<[^>]+>", "", html.unescape(text))[:4000]
+            fallback = False
+            for a in range(4):
+                try:
+                    req = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                                 headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(req, timeout=20) as r:
+                        if json.loads(r.read()).get("ok"):
+                            return "ok"
+                except urllib.error.HTTPError as e:
+                    body = ""
+                    try:
+                        body = e.read().decode()
+                    except Exception:
+                        pass
+                    if e.code == 429:
+                        ra = 3
+                        try:
+                            ra = int(json.loads(body)["parameters"]["retry_after"])
+                        except Exception:
+                            pass
+                        time.sleep(min(ra, 30) + 1)
+                        continue
+                    if e.code == 400 and mode == "HTML":
+                        fallback = True
+                        break
+                    if 400 <= e.code < 500:
+                        log.error("Telegram fatal %s: %s", e.code, body[:200])
+                        return "fatal"
+                except Exception as e:
+                    log.warning("Telegram error: %r", e)
+                time.sleep(2 ** a)
+            if not fallback:
+                break
+        return "fail"
 
-        if not dry and tg:
-            if now_ms - state["last_digest_ts"] >= WATCH_DIGEST_EVERY_H * 3_600_000:
-                digest = build_watch_digest(state)
-                if digest:
-                    tg.send(digest)
-                state["last_digest_ts"] = now_ms
-            today = datetime.fromtimestamp(now_ms / 1000, tz=timezone.utc)
-            if today.hour >= DAILY_SUMMARY_HOUR_UTC and state["last_daily_summary"] != today.strftime("%Y-%m-%d"):
-                tg.send(build_daily_summary(state, now_ms))
-                state["last_daily_summary"] = today.strftime("%Y-%m-%d")
-            ss.save()
-        log.info("scan done: %d new signals", emitted)
-        return 0
-    finally:
-        ss.release()
+    def enqueue(self, mid, text):
+        if mid in self.s["sent"] or any(o["id"] == mid for o in self.s["outbox"]):
+            return
+        self.s["outbox"].append(dict(id=mid, text=text, ts=self.now, tries=0))
+        self.s["outbox"] = self.s["outbox"][-100:]
+
+    def flush(self):
+        for o in list(self.s["outbox"]):
+            if self.now - o["ts"] > 24 * 3600000 or o["tries"] >= 8:
+                self.s["outbox"].remove(o)
+                continue
+            res = self.tg_send(o["text"])
+            if res in ("ok", "fatal", "nocfg"):
+                self.s["outbox"].remove(o)
+                self.s["sent"] = (self.s["sent"] + [o["id"]])[-600:]
+                self.save_state()
+            else:
+                o["tries"] += 1
+                self.save_state()
+                break
+        self.save_state()
+
+    def alert(self, key, text, cooldown_ms=6 * 3600000):
+        la = self.s["health"]["last_alert"]
+        if self.now - la.get(key, 0) < cooldown_ms:
+            return
+        la[key] = self.now
+        self.enqueue(f"health:{key}:{self.now // cooldown_ms}", "⚠️ <b>GOLD ENGINE ALERT</b>\n" + html.escape(text))
+
+    # ---------------- risk / learning ----------------
+    def today(self):
+        return utc_date(self.now)
+
+    def day_stats(self, date):
+        return self.s["stats"]["daily"].setdefault(date, dict(n=0, w=0, l=0, r=0.0, sig=0))
+
+    def learning_delta(self, prof, stype, reg, poi, liq):
+        st = self.s["stats"]
+        d = 0.0
+        p = st["profiles"][prof]
+        if p["n"] >= MIN_N_PROFILE:
+            d += clamp(-(p["r"] / p["n"]) * 6, -3, 5)
+        for grp, key in (("setups", stype), ("regimes", reg), ("pois", poi), ("liqs", liq)):
+            b = st[grp].get(f"{prof}|{key}")
+            if b and b["n"] >= MIN_N_BUCKET:
+                d += clamp(-(b["r"] / (b["n"] + MIN_N_BUCKET)) * 5, -1.5, 2.5)
+        return clamp(d, -4, 8)
+
+    def calibration_text(self, prof, score):
+        b = self.s["stats"]["bands"].get(f"{prof}|{int(score // 10) * 10}")
+        if b and b["n"] >= MIN_N_CALIB:
+            return f"Calibration: {wr(b):.0f}% hit rate in this score band (n={b['n']}, {b['r'] / b['n']:+.2f}R avg)"
+        n = b["n"] if b else 0
+        return f"Calibration: building history (n={n}/{MIN_N_CALIB}); score is not a win probability"
+
+    def gate(self, prof):
+        rk = self.s["risk"]
+        if self.now < rk["breaker_until"]:
+            return False, "global breaker"
+        if self.now < rk["pause_until"]:
+            return False, "loss-streak pause"
+        if self.now < rk["pbreaker"].get(prof, 0):
+            return False, "profile breaker"
+        if self.now < self.s["cooldowns"].get(prof, 0):
+            return False, "cooldown"
+        if self.day_stats(self.today())["r"] <= -DAILY_LOSS_R:
+            return False, "daily loss limit"
+        return True, ""
+
+    def check_breakers(self, close_ts):
+        rk = self.s["risk"]
+        rec = [r for r in self.s["recent"] if r["ts"] > rk["breaker_reset"]]
+        last = rec[-20:]
+        if len(last) >= 10:
+            tot = sum(r["R"] for r in last)
+            gp = sum(r["R"] for r in last if r["R"] > 0)
+            gl = -sum(r["R"] for r in last if r["R"] <= 0)
+            if tot <= -8 or (len(last) >= 12 and gl > 0 and gp / gl < 0.5):
+                rk["breaker_until"] = close_ts + 24 * 3600000
+                rk["breaker_reset"] = close_ts
+                self.enqueue(f"breaker:global:{close_ts}",
+                             f"🛑 <b>GOLD circuit breaker</b>\nNew signals paused 24h (last {len(last)} trades: {tot:+.1f}R).")
+        for prof in PROFILES:
+            pr = [r for r in rec if r["profile"] == prof][-15:]
+            if len(pr) >= 8 and sum(r["R"] for r in pr) <= -7 and close_ts >= rk["pbreaker"].get(prof, 0):
+                rk["pbreaker"][prof] = close_ts + 24 * 3600000
+                self.s["recent"] = [r for r in self.s["recent"] if r["profile"] != prof or r["ts"] > close_ts]
+                self.enqueue(f"breaker:{prof}:{close_ts}",
+                             f"🛑 <b>GOLD {prof} breaker</b>\n{prof} paused 24h ({sum(r['R'] for r in pr):+.1f}R over last {len(pr)}).")
+
+    # ---------------- signal lifecycle ----------------
+    def resolve(self, sg, result, R, ts):
+        sg["status"], sg["close_ts"], sg["R"] = result, ts, (round(R, 3) if R is not None else None)
+        st, P = self.s["stats"], PROFILES[sg["profile"]]
+        fn = st["funnel"]
+        if result in ("TP", "SL", "TIMEOUT"):
+            if result == "TIMEOUT":
+                fn["timeouts"] += 1
+            upd(st["total"], R)
+            upd(st["profiles"][sg["profile"]], R)
+            for grp, key in (("setups", sg["setup"]), ("regimes", sg["regime"]), ("pois", sg["poi"]), ("liqs", sg["liq"])):
+                upd(st[grp].setdefault(f"{sg['profile']}|{key}", blank()), R)
+            upd(st["bands"].setdefault(f"{sg['profile']}|{int(sg['score'] // 10) * 10}", blank()), R)
+            dd = self.day_stats(utc_date(ts))
+            dd["n"] += 1
+            dd["r"] += R
+            dd["w" if R > 0 else "l"] += 1
+            self.s["recent"] = (self.s["recent"] + [dict(ts=ts, R=R, profile=sg["profile"])])[-100:]
+            rk = self.s["risk"]
+            if R > 0:
+                rk["streak"] = 0
+            else:
+                rk["streak"] += 1
+                rk["last_loss_ts"] = ts
+                self.s["cooldowns"][sg["profile"]] = max(self.s["cooldowns"].get(sg["profile"], 0),
+                                                         ts + P["loss_cd_min"] * 60000)
+                if rk["streak"] >= 5:
+                    rk["pause_until"] = max(rk["pause_until"], ts + 12 * 3600000)
+                elif rk["streak"] >= 3:
+                    rk["pause_until"] = max(rk["pause_until"], ts + 3 * 3600000)
+            self.check_breakers(ts)
+        elif result == "EXPIRED":
+            fn["expired"] += 1
+        elif result == "INVALIDATED":
+            fn["invalidated"] += 1
+        self.enqueue(f"sig:{sg['id']}:{result}", self.fmt_close(sg))
+        self.s["history"] = (self.s["history"] + [sg])[-400:]
+        self.s["signals"] = [x for x in self.s["signals"] if x["id"] != sg["id"]]
+
+    def step(self, sg, x):
+        d, t = sg["d"], x[CT]
+        end = t + TF_MS["5m"]
+        hi, lo, cl = x[CH], x[CL], x[CC]
+        entry, sl, tp, risk, cost = sg["entry"], sg["sl"], sg["tp"], sg["risk"], sg["cost"]
+        P = PROFILES[sg["profile"]]
+        if sg["status"] == "PENDING":
+            if t >= sg["expires_ts"]:
+                self.resolve(sg, "EXPIRED", None, t)
+                return True
+            filled = lo <= entry if d == 1 else hi >= entry
+            if filled:
+                sg["status"], sg["fill_ts"], sg["last_ts"] = "ACTIVE", t, t
+                self.s["stats"]["funnel"]["filled"] += 1
+                fb = self.s["stats"]["funnel"]["by_profile"].setdefault(sg["profile"], dict(signals=0, filled=0))
+                fb["filled"] += 1
+                if (lo <= sl) if d == 1 else (hi >= sl):
+                    self.resolve(sg, "SL", -(1 + cost / risk), end)
+                    return True
+                return False
+            fav = hi >= tp if d == 1 else lo <= tp
+            prog = ((hi - entry) if d == 1 else (entry - lo)) / abs(tp - entry)
+            if fav or prog >= 0.6:
+                self.resolve(sg, "INVALIDATED", None, t)
+                return True
+            sg["last_ts"] = t
+            return False
+        sl_hit = lo <= sl if d == 1 else hi >= sl
+        tp_hit = hi >= tp if d == 1 else lo <= tp
+        if sl_hit:
+            self.resolve(sg, "SL", -(1 + cost / risk), end)
+            return True
+        if tp_hit:
+            self.resolve(sg, "TP", (sg["reward"] - cost) / risk, end)
+            return True
+        if end - sg["fill_ts"] >= P["hold_min"] * 60000:
+            self.resolve(sg, "TIMEOUT", (d * (cl - entry) - cost) / risk, end)
+            return True
+        sg["last_ts"] = t
+        return False
+
+    def monitor(self, c5):
+        for sg in list(self.s["signals"]):
+            if sg["status"] not in ("PENDING", "ACTIVE"):
+                continue
+            start = max(sg["track_ts"], sg["last_ts"] + 1) if sg["last_ts"] else sg["track_ts"]
+            for x in c5:
+                if x[CT] < start:
+                    continue
+                if self.step(sg, x):
+                    break
+
+    # ---------------- generation ----------------
+    def open_signals(self):
+        return [x for x in self.s["signals"] if x["status"] in ("PENDING", "ACTIVE")]
+
+    def generate(self, an):
+        cands = []
+        for prof in PROFILES:
+            ok, why = self.gate(prof)
+            if not ok:
+                log.info("%s gated: %s", prof, why)
+                continue
+            for d in (1, -1):
+                try:
+                    res, reason = an.find(prof, d)
+                except Exception as e:
+                    log.exception("analysis error %s %s", prof, d)
+                    self.alert(f"analysis:{prof}", f"Analysis error ({prof}): {e!r}")
+                    continue
+                if not res:
+                    log.info("%s %s: no setup (%s)", prof, "LONG" if d == 1 else "SHORT", reason)
+                    continue
+                reg_d, _ = an.regime_adj(res["regime"], d, res["stype"])
+                ld = self.learning_delta(prof, res["stype"], res["regime"], res["poi"], res["liq"])
+                thr = PROFILES[prof]["base_thr"] + reg_d + res["thr_bias"] + ld
+                res.update(d=d, prof=prof, thr=thr, learn=ld)
+                if res["score"] < thr:
+                    log.info("%s %s rejected: score %s < thr %.1f", prof, d, res["score"], thr)
+                    continue
+                cands.append(res)
+        cands.sort(key=lambda r: r["score"], reverse=True)
+        created = []
+        for r in cands:
+            sg = self.try_create(r, an)
+            if sg:
+                created.append(sg)
+        return created
+
+    def try_create(self, r, an):
+        prof, d = r["prof"], r["d"]
+        P = PROFILES[prof]
+        entry, zlo, zhi, sl, tp = (d * r["entry"], d * r["zlo"], d * r["zhi"], d * r["sl"], d * r["tp"])
+        if d == -1:
+            zlo, zhi = zhi, zlo
+        key = f"{prof}|{d}|{r['sweep_ts']}|{r['mss_ts']}"
+        if key in self.s["seen"]:
+            return None
+        opens = self.open_signals()
+        if len(opens) >= MAX_OPEN_TOTAL or len([o for o in opens if o["profile"] == prof]) >= P["max_open"]:
+            log.info("%s skipped: concurrency cap", prof)
+            return None
+        if any(o["d"] != d for o in opens):
+            log.info("%s skipped: conflicting open signal", prof)
+            return None
+        for o in opens:
+            if zone_overlap(zlo, zhi, o["zlo"], o["zhi"]) or abs(entry - o["entry"]) <= 0.5 * r["atr"]:
+                log.info("%s skipped: duplicate of open signal", prof)
+                return None
+        self.s["zones"] = [z for z in self.s["zones"] if self.now - z["ts"] <= SIGNAL_ZONE_TTL_MS]
+        if any(z["d"] == d and zone_overlap(zlo, zhi, z["lo"], z["hi"]) for z in self.s["zones"]):
+            log.info("%s skipped: zone recently signaled", prof)
+            return None
+        sid = hashlib.sha1(f"{key}|{round(entry, 2)}".encode()).hexdigest()[:10]
+        sg = dict(id=sid, profile=prof, d=d, dir="LONG" if d == 1 else "SHORT", setup=r["stype"],
+                  entry=round(entry, 4), zlo=round(zlo, 4), zhi=round(zhi, 4), sl=round(sl, 4), tp=round(tp, 4),
+                  risk=round(r["risk"], 4), reward=round(r["reward"], 4), cost=round(r["cost"], 4),
+                  rr=round(r["rr"], 2), score=r["score"], comps=r["comps"], regime=r["regime"], poi=r["poi"],
+                  liq=r["liq"], ev=r["ev"], scope=r["scope"], ote=r["ote"], poi_ctx=r["poi_ctx"],
+                  bias=r["bias"], mtrend=r["mtrend"], tp_cls=r["tp_cls"], rvol=r["rvol"],
+                  status="PENDING", created_ts=self.now, track_ts=r["track_ts"],
+                  expires_ts=r["track_ts"] + P["pend_min"] * 60000, fill_ts=None, close_ts=None,
+                  R=None, last_ts=0, thr=round(r["thr"], 1), cal=self.calibration_text(prof, r["score"]))
+        self.s["signals"].append(sg)
+        self.s["seen"] = (self.s["seen"] + [key])[-400:]
+        self.s["zones"].append(dict(ts=self.now, d=d, lo=zlo, hi=zhi))
+        self.s["cooldowns"][prof] = max(self.s["cooldowns"].get(prof, 0), self.now + P["cd_min"] * 60000)
+        fn = self.s["stats"]["funnel"]
+        fn["signals"] += 1
+        fb = fn["by_profile"].setdefault(prof, dict(signals=0, filled=0))
+        fb["signals"] += 1
+        self.enqueue(f"sig:{sid}:NEW", self.fmt_new(sg))
+        log.info("SIGNAL %s %s %s entry=%s sl=%s tp=%s rr=%s score=%s", prof, sg["dir"], sid,
+                 sg["entry"], sg["sl"], sg["tp"], sg["rr"], sg["score"])
+        return sg
+
+    # ---------------- formatting ----------------
+    @staticmethod
+    def liq_name(sg):
+        hi = sg["d"] == -1
+        n = {"PD": "PDH" if hi else "PDL", "AS": "Asian high" if hi else "Asian low",
+             "EQ": "equal highs" if hi else "equal lows", "HTF": "HTF swing", "MTF": "MTF swing", "LTF": "LTF swing"}[sg["liq"]]
+        return ("buy-side" if hi else "sell-side") + f" sweep ({n}, {sg['scope']})"
+
+    def fmt_new(self, sg):
+        e = "🟢" if sg["d"] == 1 else "🔴"
+        lines = [
+            f"{e} <b>GOLD {sg['dir']}</b> | {sg['profile']}",
+            f"Confidence: <b>{sg['score']}/100</b>",
+            f"Entry: <code>{fp(sg['entry'])}</code>",
+            f"TP: <code>{fp(sg['tp'])}</code>",
+            f"SL: <code>{fp(sg['sl'])}</code>",
+            f"Net R:R: <b>{sg['rr']:.2f}</b>",
+            f"Regime: {sg['regime']}",
+        ]
+        return "\n".join(lines)
+
+    def fmt_close(self, sg):
+        names = {"TP": "✅ TP HIT", "SL": "❌ SL HIT", "EXPIRED": "⌛ SIGNAL EXPIRED (not filled)",
+                 "INVALIDATED": "🚫 SIGNAL INVALIDATED (target space consumed before fill)",
+                 "TIMEOUT": "⏱ TIME STOP"}
+        t = f"{names[sg['status']]}\nGOLD {sg['dir']} | {sg['profile']} | id {sg['id']}\n" \
+            f"Entry {fp(sg['entry'])} | TP {fp(sg['tp'])} | SL {fp(sg['sl'])}"
+        if sg["R"] is not None:
+            t += f"\nResult: {sg['R']:+.2f}R (net of costs)"
+        return t
+
+    def fmt_summary(self, date):
+        st = self.s["stats"]
+        dd = st["daily"].get(date, dict(n=0, w=0, l=0, r=0.0))
+        tot = st["total"]
+        fn = st["funnel"]
+        opens = self.open_signals()
+        lines = [f"📊 <b>GOLD daily summary {date} (UTC)</b>",
+                 f"Today: {dd['n']} closed | {dd['w']}W/{dd['l']}L | {dd['r']:+.2f}R",
+                 f"Open: {len([o for o in opens if o['status'] == 'PENDING'])} pending, "
+                 f"{len([o for o in opens if o['status'] == 'ACTIVE'])} active"]
+        if tot["n"]:
+            lines.append(f"Overall: {tot['n']} resolved | WR {wr(tot):.0f}% | Net {tot['r']:+.2f}R | "
+                         f"PF {fmt_pf(tot)} | Avg {tot['r'] / tot['n']:+.2f}R")
+        else:
+            lines.append("Overall: no resolved signals yet")
+        for p in PROFILES:
+            b = st["profiles"][p]
+            fb = fn["by_profile"].get(p, dict(signals=0, filled=0))
+            fr = f"{100 * fb['filled'] / fb['signals']:.0f}%" if fb["signals"] else "n/a"
+            if b["n"]:
+                lines.append(f"{p}: {b['n']} resolved | WR {wr(b):.0f}% | {b['r']:+.2f}R | PF {fmt_pf(b)} | fill {fr}")
+            else:
+                lines.append(f"{p}: {fb['signals']} signals | none resolved | fill {fr}")
+        lines.append(f"Signals {fn['signals']} | filled {fn['filled']} | expired {fn['expired']} | "
+                     f"invalidated {fn['invalidated']} | time stops {fn['timeouts']}")
+        top = sorted([(k, b) for k, b in st["setups"].items() if b["n"] >= 5], key=lambda kb: kb[1]["r"], reverse=True)[:3]
+        if top:
+            lines.append("Setups: " + "; ".join(f"{k.replace('|', ' ')} {b['r']:+.1f}R/{b['n']}" for k, b in top))
+        rk = self.s["risk"]
+        paused = [n for n, u in (("global", rk["breaker_until"]), ("streak", rk["pause_until"])) if self.now < u]
+        lines.append("Safety: " + ("paused (" + ", ".join(paused) + ")" if paused else "all clear") +
+                     f" | loss streak {rk['streak']}")
+        return "\n".join(lines)
+
+    def maybe_summary(self):
+        dt = datetime.fromtimestamp(self.now / 1000.0, tz=timezone.utc)
+        target = self.today() if dt.hour >= SUMMARY_HOUR_UTC else utc_date(self.now - DAY_MS)
+        if self.s["daily_sent"] >= target or target < utc_date(self.s["created"]):
+            return
+        self.enqueue(f"daily:{target}", self.fmt_summary(target))
+        self.s["daily_sent"] = target
+
+    # ---------------- run ----------------
+    def run(self):
+        self.load_state()
+        if self.s["run"]["started"] and not self.s["run"]["completed"]:
+            log.warning("Previous run did not complete; continuing safely")
+        self.s["run"] = dict(started=self.now, completed=0)
+        for n in self.fatal_notes:
+            self.alert("state", n, 3600000)
+        self.flush()
+        raw, reasons = self.update_data()
+        self.save_state()
+        c5 = self.s["cache"].get("5m", [])
+        if c5:
+            self.monitor(c5)
+        self.save_state()
+        h = self.s["health"]
+        if reasons:
+            log.warning("Data issues: %s", "; ".join(reasons))
+            if not h["bad_since"]:
+                h["bad_since"] = self.now
+            if self.now - h["bad_since"] > 2 * 3600000 and not is_market_closed_window(self.now):
+                self.alert("data", "Market data unavailable/unreliable; new signals suppressed.\n" + "\n".join(reasons[:6]))
+        else:
+            h["bad_since"] = 0
+            try:
+                an = Analyzer(raw, self.now, self.spread)
+                self.generate(an)
+            except Exception as e:
+                log.exception("generation failed")
+                self.alert("generate", f"Signal generation failed: {e!r}")
+        self.maybe_summary()
+        self.save_state()
+        self.flush()
+        self.s["run"]["completed"] = self.now
+        self.save_state()
 
 
-def signal_blocked(state: dict, inst: Instrument, v: Variant, an: Analysis) -> str:
-    d = an.direction
-    if inst.id in THROTTLED and an.score < MIN_SCORE + LEARN_THROTTLE_SCORE_BONUS:
-        return f"symbol throttled by learning (needs score >= {MIN_SCORE + LEARN_THROTTLE_SCORE_BONUS:g})"
-    ck = f"{inst.id}|{d}|{v.profile}"
-    if state["cooldowns"].get(ck, 0) > an.ltf_last_t:
-        return "cooldown"
-    if (an.trigger_key + "|" + inst.id) in state["triggers_seen"]:
-        return "trigger already signalled"
-    opens = [s for s in state["signals"] if s["status"] in OPEN_STATES]
-    if any(s["symbol"] == inst.id and s["profile"] == v.profile and s["direction"] == d for s in opens):
-        return "open signal exists (same symbol/direction/profile)"
-    if any(s["symbol"] == inst.id and s["profile"] == v.profile and s["direction"] != d for s in opens):
-        return "opposite-direction signal open (same symbol/profile)"
-    return ""
-
-
-def run_explain(args: argparse.Namespace, mtf_mode: str, directions: tuple[str, ...], variants: list[Variant]) -> int:
-    if not args.symbol:
-        raise SystemExit("--explain requires --symbol")
-    client = HyperliquidClient()
-    valid, marks, skipped = validate_watchlist(client)
-    insts = select_instruments(valid, args.symbol)
-    if args.profile:
-        prof = args.profile.upper()
-        chosen = [v for v in variants if v.profile == prof] or [v for v in ALL_VARIANTS.values() if v.profile == prof]
-        if not chosen:
-            raise SystemExit(f"Unknown profile {args.profile}; valid: {list(PROFILES)}")
-        variants = chosen
-    now_ms = int(time.time() * 1000)
-    store = CandleStore(CANDLE_CACHE_FILE)
-    for inst in insts:
-        for tf in needed_frames(variants, mtf_mode):
-            store.refresh(client, inst.hl_coin, tf, now_ms)
-        store.save()
-        for r in evaluate_symbol(inst, variants, store, mtf_mode, directions, {}, marks, now_ms, force=True):
-            print(f"\n##### {inst.label} / {r['variant'].chain} (variant {r['variant'].name}) — active MTF_MODE={mtf_mode}")
-            for d, an in r["analyses"].items():
-                print("\n".join("  " + t for t in an.trace))
-                print(f"  => {an.status}" + (f": {an.reason}" if an.reason else "") + (f" (score {an.score:.1f})" if an.status == "SIGNAL" else ""))
+def main():
+    eng = Engine()
+    try:
+        eng.run()
+    except Exception as e:
+        log.exception("Fatal engine error")
+        try:
+            if eng.s is None:
+                eng.load_state()
+            eng.alert("fatal", f"Engine error: {e!r}", 3600000)
+            eng.save_state()
+            eng.flush()
+        except Exception:
+            log.exception("Failed to report fatal error")
     return 0
-
-
-def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Top-down framework signal engine (read-only decision support)")
-    p.add_argument("--dry-run", action="store_true", help="print signals; no Telegram, no state writes")
-    p.add_argument("--symbol", help="limit to one symbol (GOLD / XAUUSD - the only instrument)")
-    p.add_argument("--profile", help="limit to one profile (SWING, INTRADAY, SCALP)")
-    p.add_argument("--explain", action="store_true", help="step-by-step trace per direction (needs --symbol)")
-    p.add_argument("--mtf-mode", choices=VALID_MTF_MODES, help="override MTF_MODE for this run")
-    p.add_argument("--learn-report", action="store_true", help="print what the engine has learned (reads state.json) and exit")
-    return p.parse_args(argv)
-
-
-def main(argv: Optional[list[str]] = None) -> int:
-    args = parse_args(argv)
-    logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    if args.learn_report:
-        st = StateStore(STATE_FILE).load()
-        print("\n".join(build_learning_report(st)))
-        return 0
-    mode = (args.mtf_mode or MTF_MODE).lower()
-    if mode not in VALID_MTF_MODES:
-        raise SystemExit(f"MTF_MODE must be one of {VALID_MTF_MODES}, got {mode!r}")
-    directions = parse_directions(_env_str("SIGNAL_DIRECTIONS", "LONG,SHORT"))
-    variants = parse_enabled_variants(_env_str("ENABLED_VARIANTS", DEFAULT_ENABLED_VARIANTS))
-    if args.explain:
-        return run_explain(args, mode, directions, variants)
-    return run_scan(args, mode, directions, variants)
 
 
 if __name__ == "__main__":
