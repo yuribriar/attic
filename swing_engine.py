@@ -800,7 +800,9 @@ class Engine:
     def save_state(self):
         self.s["ver"] += 1
         tmp = STATE_FILE + ".tmp"
-        data = json.dumps(self.s, separators=(",", ":"))
+        data = json.dumps(self.s, indent=2)
+        data = re.sub(r"\[\n\s*(-?[\d.eE+-]+(?:,\n\s*-?[\d.eE+-]+)*)\n\s*\]",
+                      lambda m: "[" + re.sub(r",\n\s*", ", ", m.group(1)) + "]", data)
         with open(tmp, "w") as f:
             f.write(data)
             f.flush()
@@ -1255,16 +1257,13 @@ class Engine:
 
     def fmt_new(self, sg):
         e = "🟢" if sg["d"] == 1 else "🔴"
-        lines = [
+        return "\n".join([
             f"{e} <b>GOLD {sg['dir']}</b> | {sg['profile']}",
-            f"Confidence: <b>{sg['score']}/100</b>",
-            f"Entry: <code>{fp(sg['entry'])}</code>",
-            f"TP: <code>{fp(sg['tp'])}</code>",
-            f"SL: <code>{fp(sg['sl'])}</code>",
-            f"Net R:R: <b>{sg['rr']:.2f}</b>",
+            f"Confidence: <b>{sg['score']}/100</b> | Net R:R: <b>{sg['rr']:.2f}</b>",
+            "",
+            f"<pre>Entry {fp(sg['entry'])}\nTP    {fp(sg['tp'])}\nSL    {fp(sg['sl'])}</pre>",
             f"Regime: {sg['regime']}",
-        ]
-        return "\n".join(lines)
+        ])
 
     def fmt_close(self, sg):
         names = {"TP": "✅ TP HIT", "SL": "❌ SL HIT", "EXPIRED": "⌛ SIGNAL EXPIRED (not filled)",
