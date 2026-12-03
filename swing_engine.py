@@ -47,10 +47,10 @@ SUMMARY_HOUR_UTC = 21
 
 PROFILES = {
     "SCALP": dict(
-        htf="1h", mtf="15m", ltf="5m", sweep_window=40, mss_max_age=24, touch_bars=3,
-        max_dist=0.6, sl_buf=0.25, sl_buf_mtf=0.0, risk_min=0.8, risk_max=5.0,
+        htf="1h", mtf="15m", ltf="5m", sweep_window=50, mss_max_age=30, touch_bars=4,
+        max_dist=0.8, sl_buf=0.25, sl_buf_mtf=0.0, risk_min=0.8, risk_max=5.0,
         min_rr=2.0, max_tp=16.0, tp_ltf=True, pend_min=30, hold_min=240,
-        cd_min=25, loss_cd_min=60, base_thr=68, leg_min=1.8, max_open=2),
+        cd_min=15, loss_cd_min=60, base_thr=63, leg_min=1.8, max_open=2),
     "INTRADAY": dict(
         htf="4h", mtf="1h", ltf="15m", sweep_window=40, mss_max_age=16, touch_bars=2,
         max_dist=0.8, sl_buf=0.30, sl_buf_mtf=0.15, risk_min=0.9, risk_max=6.0,
