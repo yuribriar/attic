@@ -1,1 +1,84 @@
-{}
+{
+  "schema": 1,
+  "created": 1796292985743,
+  "signals": [],
+  "history": [],
+  "seen": [],
+  "zones": [],
+  "outbox": [],
+  "sent": [
+    "health:state:498970"
+  ],
+  "cooldowns": {},
+  "daily_sent": "",
+  "ver": 7,
+  "risk": {
+    "streak": 0,
+    "pause_until": 0,
+    "breaker_until": 0,
+    "breaker_reset": 0,
+    "pbreaker": {},
+    "last_loss_ts": 0
+  },
+  "stats": {
+    "total": {
+      "n": 0,
+      "w": 0,
+      "l": 0,
+      "r": 0.0,
+      "gp": 0.0,
+      "gl": 0.0
+    },
+    "profiles": {
+      "SCALP": {
+        "n": 0,
+        "w": 0,
+        "l": 0,
+        "r": 0.0,
+        "gp": 0.0,
+        "gl": 0.0
+      },
+      "INTRADAY": {
+        "n": 0,
+        "w": 0,
+        "l": 0,
+        "r": 0.0,
+        "gp": 0.0,
+        "gl": 0.0
+      }
+    },
+    "setups": {},
+    "regimes": {},
+    "pois": {},
+    "liqs": {},
+    "bands": {},
+    "daily": {
+      "2026-12-03": {
+        "n": 0,
+        "w": 0,
+        "l": 0,
+        "r": 0.0,
+        "sig": 0
+      }
+    },
+    "funnel": {
+      "signals": 0,
+      "filled": 0,
+      "expired": 0,
+      "invalidated": 0,
+      "timeouts": 0,
+      "by_profile": {}
+    }
+  },
+  "recent": [],
+  "health": {
+    "bad_since": 0,
+    "last_alert": {
+      "state": 1796292985743
+    }
+  },
+  "run": {
+    "started": 1796292985743,
+    "completed": 1796292985743
+  }
+}
