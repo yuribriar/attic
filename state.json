@@ -12,7 +12,7 @@
   ],
   "cooldowns": {},
   "daily_sent": "2026-12-03",
-  "ver": 368,
+  "ver": 374,
   "risk": {
     "streak": 0,
     "pause_until": 0,
@@ -86,7 +86,7 @@
     }
   },
   "run": {
-    "started": 1796346926883,
-    "completed": 1796346926883
+    "started": 1796347831149,
+    "completed": 1796347831149
   }
 }
