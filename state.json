@@ -1,7 +1,8 @@
 {
   "schema": 1,
   "created": 1796292985743,
-  "signals": [
+  "signals": [],
+  "history": [
     {
       "id": "236e2d8dbf",
       "profile": "SCALP",
@@ -45,19 +46,18 @@
       "mtrend": 1,
       "tp_cls": "LTF",
       "rvol": 1.8231033560774983,
-      "status": "PENDING",
+      "status": "SL",
       "created_ts": 1796349639556,
       "track_ts": 1796349600000,
       "expires_ts": 1796351400000,
-      "fill_ts": null,
-      "close_ts": null,
-      "R": null,
-      "last_ts": 0,
+      "fill_ts": 1796349900000,
+      "close_ts": 1796350200000,
+      "R": -1.295,
+      "last_ts": 1796349900000,
       "thr": 62.0,
       "cal": "Calibration: building history (n=0/30); score is not a win probability"
     }
   ],
-  "history": [],
   "seen": [
     "SCALP|1|1796338800000|1796342700000"
   ],
@@ -73,38 +73,39 @@
   "sent": [
     "health:state:498970",
     "daily:2026-12-03",
-    "sig:236e2d8dbf:NEW"
+    "sig:236e2d8dbf:NEW",
+    "sig:236e2d8dbf:SL"
   ],
   "cooldowns": {
-    "SCALP": 1796350539556
+    "SCALP": 1796353800000
   },
   "daily_sent": "2026-12-03",
-  "ver": 387,
+  "ver": 394,
   "risk": {
-    "streak": 0,
+    "streak": 1,
     "pause_until": 0,
     "breaker_until": 0,
     "breaker_reset": 0,
     "pbreaker": {},
-    "last_loss_ts": 0
+    "last_loss_ts": 1796350200000
   },
   "stats": {
     "total": {
-      "n": 0,
+      "n": 1,
       "w": 0,
-      "l": 0,
-      "r": 0.0,
+      "l": 1,
+      "r": -1.295386718684873,
       "gp": 0.0,
-      "gl": 0.0
+      "gl": 1.295386718684873
     },
     "profiles": {
       "SCALP": {
-        "n": 0,
+        "n": 1,
         "w": 0,
-        "l": 0,
-        "r": 0.0,
+        "l": 1,
+        "r": -1.295386718684873,
         "gp": 0.0,
-        "gl": 0.0
+        "gl": 1.295386718684873
       },
       "INTRADAY": {
         "n": 0,
@@ -115,11 +116,56 @@
         "gl": 0.0
       }
     },
-    "setups": {},
-    "regimes": {},
-    "pois": {},
-    "liqs": {},
-    "bands": {},
+    "setups": {
+      "SCALP|REVERSAL": {
+        "n": 1,
+        "w": 0,
+        "l": 1,
+        "r": -1.295386718684873,
+        "gp": 0.0,
+        "gl": 1.295386718684873
+      }
+    },
+    "regimes": {
+      "SCALP|REVERSAL": {
+        "n": 1,
+        "w": 0,
+        "l": 1,
+        "r": -1.295386718684873,
+        "gp": 0.0,
+        "gl": 1.295386718684873
+      }
+    },
+    "pois": {
+      "SCALP|FVG+OB": {
+        "n": 1,
+        "w": 0,
+        "l": 1,
+        "r": -1.295386718684873,
+        "gp": 0.0,
+        "gl": 1.295386718684873
+      }
+    },
+    "liqs": {
+      "SCALP|MTF": {
+        "n": 1,
+        "w": 0,
+        "l": 1,
+        "r": -1.295386718684873,
+        "gp": 0.0,
+        "gl": 1.295386718684873
+      }
+    },
+    "bands": {
+      "SCALP|70": {
+        "n": 1,
+        "w": 0,
+        "l": 1,
+        "r": -1.295386718684873,
+        "gp": 0.0,
+        "gl": 1.295386718684873
+      }
+    },
     "daily": {
       "2026-12-03": {
         "n": 0,
@@ -129,28 +175,34 @@
         "sig": 0
       },
       "2026-12-04": {
-        "n": 0,
+        "n": 1,
         "w": 0,
-        "l": 0,
-        "r": 0.0,
+        "l": 1,
+        "r": -1.295386718684873,
         "sig": 0
       }
     },
     "funnel": {
       "signals": 1,
-      "filled": 0,
+      "filled": 1,
       "expired": 0,
       "invalidated": 0,
       "timeouts": 0,
       "by_profile": {
         "SCALP": {
           "signals": 1,
-          "filled": 0
+          "filled": 1
         }
       }
     }
   },
-  "recent": [],
+  "recent": [
+    {
+      "ts": 1796350200000,
+      "R": -1.295386718684873,
+      "profile": "SCALP"
+    }
+  ],
   "health": {
     "bad_since": 0,
     "last_alert": {
@@ -158,7 +210,7 @@
     }
   },
   "run": {
-    "started": 1796349639556,
-    "completed": 1796349639556
+    "started": 1796350530634,
+    "completed": 1796350530634
   }
 }
