@@ -74,13 +74,14 @@
     "health:state:498970",
     "daily:2026-12-03",
     "sig:236e2d8dbf:NEW",
-    "sig:236e2d8dbf:SL"
+    "sig:236e2d8dbf:SL",
+    "daily:2026-12-04"
   ],
   "cooldowns": {
     "SCALP": 1796353800000
   },
-  "daily_sent": "2026-12-03",
-  "ver": 838,
+  "daily_sent": "2026-12-04",
+  "ver": 845,
   "risk": {
     "streak": 1,
     "pause_until": 0,
@@ -210,7 +211,7 @@
     }
   },
   "run": {
-    "started": 1796417123143,
-    "completed": 1796417123143
+    "started": 1796418039377,
+    "completed": 1796418039377
   }
 }
