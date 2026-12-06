@@ -76,13 +76,14 @@
     "sig:236e2d8dbf:NEW",
     "sig:236e2d8dbf:SL",
     "daily:2026-12-04",
-    "daily:2026-12-05"
+    "daily:2026-12-05",
+    "daily:2026-12-06"
   ],
   "cooldowns": {
     "SCALP": 1796353800000
   },
-  "daily_sent": "2026-12-05",
-  "ver": 1992,
+  "daily_sent": "2026-12-06",
+  "ver": 1999,
   "risk": {
     "streak": 1,
     "pause_until": 0,
@@ -226,7 +227,7 @@
     }
   },
   "run": {
-    "started": 1796589922751,
-    "completed": 1796589922751
+    "started": 1796590840065,
+    "completed": 1796590840065
   }
 }
