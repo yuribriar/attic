@@ -141,7 +141,7 @@
     "INTRADAY": 1796661300000
   },
   "daily_sent": "2026-12-06",
-  "ver": 2469,
+  "ver": 2475,
   "risk": {
     "streak": 2,
     "pause_until": 0,
@@ -341,7 +341,7 @@
     }
   },
   "run": {
-    "started": 1796661034869,
-    "completed": 1796661034869
+    "started": 1796661928799,
+    "completed": 1796661928799
   }
 }
