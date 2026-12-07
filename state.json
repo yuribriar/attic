@@ -1,62 +1,7 @@
 {
   "schema": 1,
   "created": 1796292985743,
-  "signals": [
-    {
-      "id": "38b65d744a",
-      "profile": "INTRADAY",
-      "d": 1,
-      "dir": "LONG",
-      "setup": "REVERSAL",
-      "entry": 3770.6,
-      "zlo": 3767.2,
-      "zhi": 3770.6,
-      "sl": 3750.8327,
-      "tp": 3823.3776,
-      "risk": 19.7673,
-      "reward": 52.7776,
-      "cost": 1.9195,
-      "rr": 2.35,
-      "score": 70,
-      "comps": {
-        "alignment": 8,
-        "structure": 10,
-        "sweep": 8.0,
-        "poi": 11,
-        "displacement": 8,
-        "entry_confirm": 5,
-        "ema": 4,
-        "vwap": 0,
-        "rsi": 4,
-        "adx": 1,
-        "rvol": 3,
-        "rr": 4.2,
-        "regime": 2,
-        "timing": 2
-      },
-      "regime": "VOL_EXPANSION",
-      "poi": "OB+SD",
-      "liq": "MTF",
-      "ev": "MSS",
-      "scope": "external",
-      "ote": true,
-      "poi_ctx": "1h FVG",
-      "bias": 1,
-      "mtrend": -1,
-      "tp_cls": "MTF",
-      "rvol": 1.5705304740606874,
-      "status": "ACTIVE",
-      "created_ts": 1796641245800,
-      "track_ts": 1796641200000,
-      "expires_ts": 1796648400000,
-      "fill_ts": 1796641200000,
-      "close_ts": null,
-      "R": null,
-      "last_ts": 1796649900000,
-      "thr": 70.0,
-      "cal": "Calibration: building history (n=0/30); score is not a win probability"
-    }
-  ],
+  "signals": [],
   "history": [
     {
       "id": "236e2d8dbf",
@@ -111,6 +56,60 @@
       "last_ts": 1796349900000,
       "thr": 62.0,
       "cal": "Calibration: building history (n=0/30); score is not a win probability"
+    },
+    {
+      "id": "38b65d744a",
+      "profile": "INTRADAY",
+      "d": 1,
+      "dir": "LONG",
+      "setup": "REVERSAL",
+      "entry": 3770.6,
+      "zlo": 3767.2,
+      "zhi": 3770.6,
+      "sl": 3750.8327,
+      "tp": 3823.3776,
+      "risk": 19.7673,
+      "reward": 52.7776,
+      "cost": 1.9195,
+      "rr": 2.35,
+      "score": 70,
+      "comps": {
+        "alignment": 8,
+        "structure": 10,
+        "sweep": 8.0,
+        "poi": 11,
+        "displacement": 8,
+        "entry_confirm": 5,
+        "ema": 4,
+        "vwap": 0,
+        "rsi": 4,
+        "adx": 1,
+        "rvol": 3,
+        "rr": 4.2,
+        "regime": 2,
+        "timing": 2
+      },
+      "regime": "VOL_EXPANSION",
+      "poi": "OB+SD",
+      "liq": "MTF",
+      "ev": "MSS",
+      "scope": "external",
+      "ote": true,
+      "poi_ctx": "1h FVG",
+      "bias": 1,
+      "mtrend": -1,
+      "tp_cls": "MTF",
+      "rvol": 1.5705304740606874,
+      "status": "SL",
+      "created_ts": 1796641245800,
+      "track_ts": 1796641200000,
+      "expires_ts": 1796648400000,
+      "fill_ts": 1796641200000,
+      "close_ts": 1796650500000,
+      "R": -1.097,
+      "last_ts": 1796649900000,
+      "thr": 70.0,
+      "cal": "Calibration: building history (n=0/30); score is not a win probability"
     }
   ],
   "seen": [
@@ -134,30 +133,31 @@
     "daily:2026-12-04",
     "daily:2026-12-05",
     "daily:2026-12-06",
-    "sig:38b65d744a:NEW"
+    "sig:38b65d744a:NEW",
+    "sig:38b65d744a:SL"
   ],
   "cooldowns": {
     "SCALP": 1796353800000,
-    "INTRADAY": 1796646645800
+    "INTRADAY": 1796661300000
   },
   "daily_sent": "2026-12-06",
-  "ver": 2396,
+  "ver": 2403,
   "risk": {
-    "streak": 1,
+    "streak": 2,
     "pause_until": 0,
     "breaker_until": 0,
     "breaker_reset": 0,
     "pbreaker": {},
-    "last_loss_ts": 1796350200000
+    "last_loss_ts": 1796650500000
   },
   "stats": {
     "total": {
-      "n": 1,
+      "n": 2,
       "w": 0,
-      "l": 1,
-      "r": -1.295386718684873,
+      "l": 2,
+      "r": -2.3924915332017775,
       "gp": 0.0,
-      "gl": 1.295386718684873
+      "gl": 2.3924915332017775
     },
     "profiles": {
       "SCALP": {
@@ -169,12 +169,12 @@
         "gl": 1.295386718684873
       },
       "INTRADAY": {
-        "n": 0,
+        "n": 1,
         "w": 0,
-        "l": 0,
-        "r": 0.0,
+        "l": 1,
+        "r": -1.0971048145169042,
         "gp": 0.0,
-        "gl": 0.0
+        "gl": 1.0971048145169042
       }
     },
     "setups": {
@@ -185,6 +185,14 @@
         "r": -1.295386718684873,
         "gp": 0.0,
         "gl": 1.295386718684873
+      },
+      "INTRADAY|REVERSAL": {
+        "n": 1,
+        "w": 0,
+        "l": 1,
+        "r": -1.0971048145169042,
+        "gp": 0.0,
+        "gl": 1.0971048145169042
       }
     },
     "regimes": {
@@ -195,6 +203,14 @@
         "r": -1.295386718684873,
         "gp": 0.0,
         "gl": 1.295386718684873
+      },
+      "INTRADAY|VOL_EXPANSION": {
+        "n": 1,
+        "w": 0,
+        "l": 1,
+        "r": -1.0971048145169042,
+        "gp": 0.0,
+        "gl": 1.0971048145169042
       }
     },
     "pois": {
@@ -205,6 +221,14 @@
         "r": -1.295386718684873,
         "gp": 0.0,
         "gl": 1.295386718684873
+      },
+      "INTRADAY|OB+SD": {
+        "n": 1,
+        "w": 0,
+        "l": 1,
+        "r": -1.0971048145169042,
+        "gp": 0.0,
+        "gl": 1.0971048145169042
       }
     },
     "liqs": {
@@ -215,6 +239,14 @@
         "r": -1.295386718684873,
         "gp": 0.0,
         "gl": 1.295386718684873
+      },
+      "INTRADAY|MTF": {
+        "n": 1,
+        "w": 0,
+        "l": 1,
+        "r": -1.0971048145169042,
+        "gp": 0.0,
+        "gl": 1.0971048145169042
       }
     },
     "bands": {
@@ -225,6 +257,14 @@
         "r": -1.295386718684873,
         "gp": 0.0,
         "gl": 1.295386718684873
+      },
+      "INTRADAY|70": {
+        "n": 1,
+        "w": 0,
+        "l": 1,
+        "r": -1.0971048145169042,
+        "gp": 0.0,
+        "gl": 1.0971048145169042
       }
     },
     "daily": {
@@ -257,10 +297,10 @@
         "sig": 0
       },
       "2026-12-07": {
-        "n": 0,
+        "n": 1,
         "w": 0,
-        "l": 0,
-        "r": 0.0,
+        "l": 1,
+        "r": -1.0971048145169042,
         "sig": 0
       }
     },
@@ -287,6 +327,11 @@
       "ts": 1796350200000,
       "R": -1.295386718684873,
       "profile": "SCALP"
+    },
+    {
+      "ts": 1796650500000,
+      "R": -1.0971048145169042,
+      "profile": "INTRADAY"
     }
   ],
   "health": {
@@ -296,7 +341,7 @@
     }
   },
   "run": {
-    "started": 1796650238055,
-    "completed": 1796650238055
+    "started": 1796651128245,
+    "completed": 1796651128245
   }
 }
