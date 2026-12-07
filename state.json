@@ -1,1 +1,57 @@
-{}
+{
+ "active": [],
+ "adaptive": {
+  "adapt_n": 0,
+  "history": [],
+  "offsets": {}
+ },
+ "breaker": {
+  "reason": "",
+  "resolved_at_trigger": 0,
+  "until_ms": 0
+ },
+ "buckets": {
+  "direction": {},
+  "grade": {},
+  "model": {},
+  "profile": {},
+  "regime": {}
+ },
+ "cooldowns": {},
+ "created": "2026-12-07T18:13:59Z",
+ "daily": {},
+ "health": {
+  "last_alert_ms": 0
+ },
+ "history": [],
+ "last_summary_date": "",
+ "monitor": {
+  "last_candle_t": 0
+ },
+ "msg_ids": {},
+ "outbox": [],
+ "recent": [],
+ "scan": {
+  "last_ok_ms": 1796667242500,
+  "last_scan_ms": 1796667239913,
+  "runs": 1
+ },
+ "sent_keys": {},
+ "telegram": {
+  "last_failure": "",
+  "last_signal_ok": "",
+  "last_status_ok": "",
+  "last_summary_ok": ""
+ },
+ "totals": {
+  "expired": 0,
+  "filled": 0,
+  "generated": 0,
+  "gross_loss_r": 0.0,
+  "gross_win_r": 0.0,
+  "net_r": 0.0,
+  "sl": 0,
+  "tp": 0
+ },
+ "version": 1
+}
