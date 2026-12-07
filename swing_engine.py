@@ -1,4 +1,24 @@
 #!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+MIDAS ICT/SMC SIGNAL ENGINE  (XAUUSD / Hyperliquid xyz:GOLD)
+=============================================================
+One execution == one complete scan, then a clean exit (built for GitHub Actions).
+
+* Market data : Hyperliquid Info API only (HIP-3 dex "xyz", coin xyz:GOLD, validated live).
+* Strategy    : ICT / Smart Money Concepts (structure, liquidity, FVG, OB, breakers,
+                premium/discount, OTE, sessions, 12 trade models) on closed candles only.
+* Output      : Telegram signals (Entry / TP / SL, single TP) + trade-status replies
+                + one daily performance summary (Asia/Manila).
+* Memory      : state.json (atomic writes) - active signals, history, stats, cooldowns,
+                adaptive offsets, circuit breaker, Telegram outbox.
+* Safety      : signal generation / monitoring only. No trading, no private keys.
+
+Environment: TG_BOT_TOKEN, TG_CHAT_ID (optional: STATE_FILE, MIDAS_DEBUG=1).
+Requires Python 3.11+ and the standard library only.
+"""
+from __future__ import annotations
+
 import hashlib
 import html
 import json
@@ -6,1400 +26,2031 @@ import logging
 import math
 import os
 import random
-import re
-import shutil
 import sys
+import tempfile
 import time
+import traceback
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from collections import Counter, namedtuple
+from datetime import date, datetime, time as dtime, timedelta, timezone, tzinfo
+from pathlib import Path
 
-# ============================================================================
-# CONFIGURATION
-# ============================================================================
-SCHEMA_VERSION = 1
-COIN = "xyz:GOLD"
-DEX = "xyz"
+try:
+    import fcntl  # POSIX only; used for the overlapping-run lock
+except ImportError:  # pragma: no cover
+    fcntl = None
+
+# =============================================================================
+# 1. CONFIGURATION
+# =============================================================================
+VERSION = "1.0.0"
 HL_URL = "https://api.hyperliquid.xyz/info"
-STATE_FILE = "state.json"
-CACHE_FILE = "candle_cache.json"
+HL_DEX = "xyz"
+HL_COIN_HINT = "xyz:GOLD"
+HTTP_TIMEOUT = 15
+HTTP_RETRIES = 4
+MIN_REQ_INTERVAL = 0.12          # seconds between Hyperliquid requests
+USER_AGENT = "midas-ict-engine/1.0"
 
-TF_MS = {"5m": 300000, "15m": 900000, "1h": 3600000, "4h": 14400000}
-CACHE_LEN = {"5m": 720, "15m": 600, "1h": 500, "4h": 420}
-MIN_BARS = {"5m": 200, "15m": 200, "1h": 220, "4h": 215}
-DAY_MS = 86400000
-ASIA_MS = 8 * 3600000
-SWING_N = 3
-DISP_BODY = 0.9
-DISP_RATIO = 0.55
+STATE_PATH = Path(os.environ.get("STATE_FILE", "state.json"))
 
-FEE_BPS_ROUND_TRIP = 4.0
-FRONT_RUN_ATR = 0.10
-MIN_ENTRY_TP_ATR = 0.3
+MIN_RR = 1.5                     # reject below this reward:risk
+PREF_RR = 2.0                    # preferred reward:risk for the single TP
+BASE_MIN_SCORE = 70              # minimum quality score (adaptive offsets only raise it)
+DISP_ATR = 1.0                   # displacement: body >= DISP_ATR * ATR and body/range >= 0.5
+N_INT = 2                        # internal swing fractal size
+N_EXT = 5                        # external swing fractal size
+MAX_ACTIVE_SIGNALS = 2
+MAX_NEW_PER_SCAN = 1
+SIGNAL_DELIVERY_TTL_MS = 12 * 60_000
+OUTBOX_TTL_MS = 24 * 3600_000
+SUMMARY_TIME_MNL = "23:30"       # daily summary delivery time (Asia/Manila, HH:MM)
+BREAKER_HOURS = 6
+BREAKER_LOSS_STREAK = 4
+BREAKER_WINDOW = 12
 
-MAX_OPEN_TOTAL = 3
-DAILY_LOSS_R = 4.0
-SIGNAL_ZONE_TTL_MS = 6 * 3600000
-MIN_N_PROFILE = 30
-MIN_N_BUCKET = 15
-MIN_N_CALIB = 30
-SUMMARY_HOUR_UTC = 21
+TF_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000,
+         "4h": 14_400_000, "1d": 86_400_000}
+TF_FETCH = {"5m": 700, "15m": 700, "1h": 600, "4h": 400, "1d": 150}
+STALE_MAX_MS = {"5m": 25 * 60_000, "15m": 50 * 60_000, "1h": 210 * 60_000,
+                "4h": 9 * 3600_000, "1d": 50 * 3600_000}
 
 PROFILES = {
-    "SCALP": dict(
-        htf="1h", mtf="15m", ltf="5m", sweep_window=50, mss_max_age=30, touch_bars=4,
-        max_dist=0.8, sl_buf=0.25, sl_buf_mtf=0.0, risk_min=0.8, risk_max=5.0,
-        min_rr=2.0, max_tp=16.0, tp_ltf=True, pend_min=30, hold_min=240,
-        cd_min=15, loss_cd_min=60, base_thr=63, leg_min=1.8, max_open=2),
-    "INTRADAY": dict(
-        htf="4h", mtf="1h", ltf="15m", sweep_window=40, mss_max_age=16, touch_bars=2,
-        max_dist=0.8, sl_buf=0.30, sl_buf_mtf=0.15, risk_min=0.9, risk_max=6.0,
-        min_rr=2.0, max_tp=22.0, tp_ltf=False, pend_min=120, hold_min=1440,
-        cd_min=90, loss_cd_min=180, base_thr=66, leg_min=1.8, max_open=2),
+    "SCALP": dict(htf="1h", stf="15m", ttf="5m", enabled=True, cooldown_min=20,
+                  pending_expiry_min=60, max_entry_dist_atr=1.6, max_risk_atr=3.5,
+                  min_risk_atr=0.45, max_tp_atr=12.0, sweep_lb=32, setup_age=16, mss_window=8),
+    "INTRADAY": dict(htf="4h", stf="1h", ttf="15m", enabled=True, cooldown_min=60,
+                     pending_expiry_min=240, max_entry_dist_atr=1.6, max_risk_atr=3.0,
+                     min_risk_atr=0.45, max_tp_atr=10.0, sweep_lb=30, setup_age=14, mss_window=6),
+    "DAYTRADE": dict(htf="1d", stf="4h", ttf="1h", enabled=True, cooldown_min=180,
+                     pending_expiry_min=720, max_entry_dist_atr=1.5, max_risk_atr=2.5,
+                     min_risk_atr=0.40, max_tp_atr=8.0, sweep_lb=24, setup_age=10, mss_window=5),
 }
-CLS_W = {"PD": 1.0, "AS": 0.9, "EQ": 0.95, "HTF": 0.9, "MTF": 0.75, "LTF": 0.5}
-MAJOR = {"PD", "AS", "EQ", "HTF", "MTF"}
+PROFILE_CODE = {"SCALP": "SC", "INTRADAY": "ID", "DAYTRADE": "DT"}
 
-CT, CO, CH, CL, CC, CV = range(6)
+Candle = namedtuple("Candle", "t o h l c v")
+Swing = namedtuple("Swing", "i kind price")
 
-logging.basicConfig(level=logging.INFO, stream=sys.stdout,
-                    format="%(asctime)s %(levelname)s %(message)s")
-log = logging.getLogger("gold")
+log = logging.getLogger("midas")
 
 
-# ============================================================================
-# UTILITIES
-# ============================================================================
-def utc_date(ms):
-    return datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).strftime("%Y-%m-%d")
+class HLError(Exception):
+    """Hyperliquid transport error."""
 
 
-def utc_hm(ms):
-    return datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).strftime("%H:%M")
+class DataError(Exception):
+    """Malformed / unusable market data."""
 
 
-def clamp(x, lo, hi):
-    return max(lo, min(hi, x))
+# =============================================================================
+# 2. TIME ZONES AND SMALL HELPERS
+# =============================================================================
+class _NYFallback(tzinfo):
+    """US Eastern time with automatic DST (used only if tzdata is unavailable)."""
+
+    @staticmethod
+    def _nth_sunday(year, month, nth):
+        d = date(year, month, 1)
+        d += timedelta(days=(6 - d.weekday()) % 7)
+        return d + timedelta(weeks=nth - 1)
+
+    def _is_dst(self, dt):
+        if dt is None:
+            return False
+        start = datetime(dt.year, 3, self._nth_sunday(dt.year, 3, 2).day, 2)
+        end = datetime(dt.year, 11, self._nth_sunday(dt.year, 11, 1).day, 2)
+        return start <= dt.replace(tzinfo=None) < end
+
+    def utcoffset(self, dt):
+        return timedelta(hours=-4 if self._is_dst(dt) else -5)
+
+    def dst(self, dt):
+        return timedelta(hours=1 if self._is_dst(dt) else 0)
+
+    def tzname(self, dt):
+        return "EDT" if self._is_dst(dt) else "EST"
 
 
-def fp(x):
+try:
+    from zoneinfo import ZoneInfo
+    TZ_NY = ZoneInfo("America/New_York")
+    TZ_MNL = ZoneInfo("Asia/Manila")
+except Exception:  # pragma: no cover
+    TZ_NY = _NYFallback()
+    TZ_MNL = timezone(timedelta(hours=8), "Asia/Manila")
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def iso(ms) -> str:
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def ny_dt(ms) -> datetime:
+    return datetime.fromtimestamp(ms / 1000, TZ_NY)
+
+
+def mnl_date(ms) -> str:
+    return datetime.fromtimestamp(ms / 1000, TZ_MNL).date().isoformat()
+
+
+def ny_midnight_ms(d: date, plus_hours: float = 0.0) -> int:
+    base = datetime.combine(d, dtime(0, 0), TZ_NY) + timedelta(hours=plus_hours)
+    return int(base.timestamp() * 1000)
+
+
+def fnum(x):
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def px(x) -> str:
     return f"{x:.2f}"
 
 
-def mirror(c):
-    return [[x[CT], -x[CO], -x[CL], -x[CH], -x[CC], x[CV]] for x in c]
+def scrub(s) -> str:
+    s = str(s)
+    tok = os.environ.get("TG_BOT_TOKEN", "").strip()
+    if tok:
+        s = s.replace(tok, "***")
+    return s
 
 
-def is_market_closed_window(ms):
-    dt = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc)
-    wd, h = dt.weekday(), dt.hour
-    return wd == 5 or (wd == 4 and h >= 22) or (wd == 6 and h < 22)
+def setup_logging():
+    logging.basicConfig(level=logging.DEBUG if os.environ.get("MIDAS_DEBUG") else logging.INFO,
+                        format="%(asctime)s %(levelname)-7s %(message)s", datefmt="%H:%M:%S", stream=sys.stdout)
 
 
-# ============================================================================
-# INDICATORS
-# ============================================================================
-def ema(v, n):
-    out = [None] * len(v)
-    if len(v) < n:
-        return out
-    s = sum(v[:n]) / n
-    out[n - 1] = s
-    k = 2.0 / (n + 1)
-    for i in range(n, len(v)):
-        s = v[i] * k + s * (1 - k)
-        out[i] = s
-    return out
+# =============================================================================
+# 3. PERSISTENT STATE
+# =============================================================================
+def default_state() -> dict:
+    return {
+        "version": 1, "created": iso(now_ms()),
+        "active": [], "history": [],
+        "totals": {"generated": 0, "filled": 0, "tp": 0, "sl": 0, "expired": 0,
+                   "gross_win_r": 0.0, "gross_loss_r": 0.0, "net_r": 0.0},
+        "daily": {},
+        "buckets": {"profile": {}, "model": {}, "regime": {}, "grade": {}, "direction": {}},
+        "cooldowns": {}, "recent": [],
+        "monitor": {"last_candle_t": 0},
+        "telegram": {"last_signal_ok": "", "last_status_ok": "", "last_summary_ok": "", "last_failure": ""},
+        "outbox": [], "sent_keys": {}, "msg_ids": {},
+        "last_summary_date": "",
+        "adaptive": {"offsets": {}, "history": [], "adapt_n": 0},
+        "breaker": {"until_ms": 0, "reason": "", "resolved_at_trigger": 0},
+        "health": {"last_alert_ms": 0},
+        "scan": {"last_scan_ms": 0, "last_ok_ms": 0, "runs": 0},
+    }
 
 
-def calc_atr(c, n=14):
-    out = [None] * len(c)
-    if len(c) < n:
-        return out
-    tr = [c[0][CH] - c[0][CL]]
-    for i in range(1, len(c)):
-        pc = c[i - 1][CC]
-        tr.append(max(c[i][CH] - c[i][CL], abs(c[i][CH] - pc), abs(c[i][CL] - pc)))
-    a = sum(tr[:n]) / n
-    out[n - 1] = a
-    for i in range(n, len(c)):
-        a = (a * (n - 1) + tr[i]) / n
-        out[i] = a
-    return out
+def _deep_fill(dst: dict, ref: dict):
+    for k, v in ref.items():
+        if k not in dst:
+            dst[k] = json.loads(json.dumps(v))
+        elif isinstance(v, dict) and isinstance(dst[k], dict):
+            _deep_fill(dst[k], v)
 
 
-def calc_rsi(cl, n=14):
-    out = [None] * len(cl)
-    if len(cl) <= n:
-        return out
-    g = l = 0.0
-    for i in range(1, n + 1):
-        d = cl[i] - cl[i - 1]
-        g += max(d, 0)
-        l += max(-d, 0)
-    ag, al = g / n, l / n
-    out[n] = 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
-    for i in range(n + 1, len(cl)):
-        d = cl[i] - cl[i - 1]
-        ag = (ag * (n - 1) + max(d, 0)) / n
-        al = (al * (n - 1) + max(-d, 0)) / n
-        out[i] = 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
-    return out
-
-
-def calc_adx(c, n=14):
-    N = len(c)
-    out = [None] * N
-    if N < 2 * n + 1:
-        return out
-    tr = [0.0] * N
-    pdm = [0.0] * N
-    ndm = [0.0] * N
-    for i in range(1, N):
-        up = c[i][CH] - c[i - 1][CH]
-        dn = c[i - 1][CL] - c[i][CL]
-        pdm[i] = up if (up > dn and up > 0) else 0.0
-        ndm[i] = dn if (dn > up and dn > 0) else 0.0
-        pc = c[i - 1][CC]
-        tr[i] = max(c[i][CH] - c[i][CL], abs(c[i][CH] - pc), abs(c[i][CL] - pc))
-    st, sp, sn = sum(tr[1:n + 1]), sum(pdm[1:n + 1]), sum(ndm[1:n + 1])
-    dx = [None] * N
-
-    def dxv():
-        if st <= 0:
-            return 0.0
-        pdi, ndi = 100 * sp / st, 100 * sn / st
-        return 0.0 if pdi + ndi == 0 else 100 * abs(pdi - ndi) / (pdi + ndi)
-
-    dx[n] = dxv()
-    for i in range(n + 1, N):
-        st = st - st / n + tr[i]
-        sp = sp - sp / n + pdm[i]
-        sn = sn - sn / n + ndm[i]
-        dx[i] = dxv()
-    a = sum(dx[n:2 * n]) / n
-    out[2 * n - 1] = a
-    for i in range(2 * n, N):
-        a = (a * (n - 1) + dx[i]) / n
-        out[i] = a
-    return out
-
-
-def calc_vwap(c):
-    if not c:
-        return None
-    day = c[-1][CT] // DAY_MS * DAY_MS
-    pv = v = 0.0
-    for x in c:
-        if x[CT] >= day:
-            pv += (x[CH] + x[CL] + x[CC]) / 3.0 * x[CV]
-            v += x[CV]
-    return pv / v if v > 0 else None
-
-
-def rvol_at(c, i, n=20):
-    if i < n or i >= len(c):
-        return None
-    m = sum(x[CV] for x in c[i - n:i]) / n
-    return c[i][CV] / m if m > 0 else None
-
-
-def indicators(c):
-    cl = [x[CC] for x in c]
-    e21, e50, e200 = ema(cl, 21), ema(cl, 50), ema(cl, 200)
-    at, rs, ad = calc_atr(c), calc_rsi(cl), calc_adx(c)
-    vals = [a for a in at[-50:] if a]
-    ratio = at[-1] / (sum(vals) / len(vals)) if at[-1] and vals else None
-    rng20 = (max(x[CH] for x in c[-20:]) - min(x[CL] for x in c[-20:])) / at[-1] if at[-1] else None
-    return dict(close=cl[-1], e21=e21[-1], e50=e50[-1], e200=e200[-1], atr=at[-1],
-                rsi=rs[-1], adx=ad[-1], atr_ratio=ratio, rng20=rng20, vwap=calc_vwap(c))
-
-
-# ============================================================================
-# SMC STRUCTURE
-# ============================================================================
-class TFS:
-    def __init__(self, name, c):
-        self.name, self.c, self.n, self.ms = name, c, SWING_N, TF_MS[name]
-        self.T = [x[CT] for x in c]
-        self.O = [x[CO] for x in c]
-        self.H = [x[CH] for x in c]
-        self.L = [x[CL] for x in c]
-        self.C = [x[CC] for x in c]
-        self.V = [x[CV] for x in c]
-        self.atr = calc_atr(c)
-        self.sh, self.sl, self.events, self.trend = [], [], [], 0
-        self._scan()
-
-    def disp(self, j, d=1):
-        a = self.atr[j] if 0 <= j < len(self.atr) else None
-        if not a:
-            return False
-        body = (self.C[j] - self.O[j]) * d
-        rng = self.H[j] - self.L[j]
-        return rng > 0 and body >= DISP_BODY * a and body >= DISP_RATIO * rng
-
-    def _scan(self):
-        n, N, H, L, C = self.n, len(self.c), self.H, self.L, self.C
-        ph, pl = set(), set()
-        for i in range(n, N - n):
-            if all(H[i] >= H[j] for j in range(i - n, i)) and all(H[i] > H[j] for j in range(i + 1, i + n + 1)):
-                ph.add(i)
-            if all(L[i] <= L[j] for j in range(i - n, i)) and all(L[i] < L[j] for j in range(i + 1, i + n + 1)):
-                pl.add(i)
-        hi = lo = None
-        hb = lb = True
-        trend = 0
-        for j in range(N):
-            p = j - n
-            if p in ph:
-                self.sh.append((p, H[p]))
-                hi, hb = (p, H[p]), False
-            if p in pl:
-                self.sl.append((p, L[p]))
-                lo, lb = (p, L[p]), False
-            if hi and not hb and C[j] > hi[1]:
-                typ = "BOS" if trend >= 0 else "CHOCH"
-                dsp = self.disp(j, 1) or self.disp(j - 1, 1)
-                if typ == "CHOCH" and dsp:
-                    typ = "MSS"
-                self.events.append(dict(idx=j, dir=1, type=typ, level=hi[1], lvl_idx=hi[0], disp=dsp))
-                trend, hb = 1, True
-            elif lo and not lb and C[j] < lo[1]:
-                typ = "BOS" if trend <= 0 else "CHOCH"
-                dsp = self.disp(j, -1) or self.disp(j - 1, -1)
-                if typ == "CHOCH" and dsp:
-                    typ = "MSS"
-                self.events.append(dict(idx=j, dir=-1, type=typ, level=lo[1], lvl_idx=lo[0], disp=dsp))
-                trend, lb = -1, True
-        self.trend = trend
-
-    def label(self):
-        if len(self.sh) >= 2 and len(self.sl) >= 2:
-            hh = self.sh[-1][1] > self.sh[-2][1]
-            hl = self.sl[-1][1] > self.sl[-2][1]
-            if hh and hl:
-                return 1
-            if not hh and not hl:
-                return -1
-        return 0
-
-    def swept_hi(self, price, since_ts):
-        for k in range(len(self.T) - 1, -1, -1):
-            if self.T[k] < since_ts:
-                break
-            if self.H[k] >= price:
-                return True
-        return False
-
-    def swept_lo(self, price, since_ts):
-        for k in range(len(self.T) - 1, -1, -1):
-            if self.T[k] < since_ts:
-                break
-            if self.L[k] <= price:
-                return True
-        return False
-
-
-def detect_zones(t, a, b):
-    a, b = max(a, 3), min(b, len(t.c) - 1)
-    H, L, O, C = t.H, t.L, t.O, t.C
-    zs = []
-    for i in range(max(a, 2), b + 1):
-        at = t.atr[i]
-        if at and L[i] > H[i - 2] and C[i - 1] > O[i - 1] and (L[i] - H[i - 2]) >= 0.15 * at:
-            zs.append(dict(type="FVG", lo=H[i - 2], hi=L[i], idx=i))
-    for d in range(a, b + 1):
-        if t.disp(d, 1):
-            for k in range(d - 1, max(d - 7, 0), -1):
-                if C[k] < O[k]:
-                    zs.append(dict(type="OB", lo=L[k], hi=H[k], idx=d))
-                    break
-            base, k = [], d - 1
-            while k >= max(d - 3, 0) and t.atr[k] and (H[k] - L[k]) <= 0.9 * t.atr[k]:
-                base.append(k)
-                k -= 1
-            if len(base) >= 2:
-                zs.append(dict(type="SD", lo=min(L[q] for q in base), hi=max(H[q] for q in base), idx=d))
-        if t.disp(d, -1):
-            for k in range(d - 1, max(d - 7, 0), -1):
-                if C[k] > O[k]:
-                    for q in range(d + 1, b + 1):
-                        if C[q] > H[k]:
-                            zs.append(dict(type="BRK", lo=L[k], hi=H[k], idx=q))
-                            break
-                    break
-    return zs
-
-
-def merge_zones(zs, atr):
-    out = list(zs)
-    for i in range(len(zs)):
-        for j in range(i + 1, len(zs)):
-            x, y = zs[i], zs[j]
-            if x["type"] == y["type"]:
-                continue
-            lo, hi = max(x["lo"], y["lo"]), min(x["hi"], y["hi"])
-            if hi - lo >= 0.1 * atr:
-                types = sorted({*x["type"].split("+"), *y["type"].split("+")})
-                out.append(dict(type="+".join(types), lo=lo, hi=hi, idx=max(x["idx"], y["idx"])))
-    return out
-
-
-def session_levels(c, now_ms):
-    day = now_ms // DAY_MS * DAY_MS
-    prev = day - DAY_MS
-
-    def rng(a, b):
-        xs = [x for x in c if a <= x[CT] < b]
-        return (min(x[CL] for x in xs), max(x[CH] for x in xs), len(xs)) if xs else None
-
-    out = {"lo": [], "hi": []}
-    pdr = rng(prev, day)
-    if pdr and pdr[2] >= 80:
-        out["lo"].append(dict(price=pdr[0], avail=day, cls="PD"))
-        out["hi"].append(dict(price=pdr[1], avail=day, cls="PD"))
-    asr, av = rng(day, day + ASIA_MS), day + ASIA_MS
-    if not (now_ms >= av and asr and asr[2] >= 28):
-        asr, av = rng(prev, prev + ASIA_MS), prev + ASIA_MS
-    if asr and asr[2] >= 28:
-        out["lo"].append(dict(price=asr[0], avail=av, cls="AS"))
-        out["hi"].append(dict(price=asr[1], avail=av, cls="AS"))
-    return out
-
-
-def zone_overlap(a_lo, a_hi, b_lo, b_hi):
-    ov = min(a_hi, b_hi) - max(a_lo, b_lo)
-    if ov <= 0:
-        return False
-    return ov >= 0.5 * min(max(a_hi - a_lo, 1e-9), max(b_hi - b_lo, 1e-9))
-
-
-# ============================================================================
-# ANALYZER (SMC state machine evaluated deterministically on closed candles)
-# ============================================================================
-class Analyzer:
-    def __init__(self, raw, now_ms, spread):
-        self.raw, self.now, self.spread = raw, now_ms, spread
-        self.ctx = {1: {tf: TFS(tf, raw[tf]) for tf in raw},
-                    -1: {tf: TFS(tf, mirror(raw[tf])) for tf in raw}}
-        self.ind = {tf: indicators(raw[tf]) for tf in raw}
-        self.sess = {1: session_levels(raw["15m"], now_ms), -1: session_levels(mirror(raw["15m"]), now_ms)}
-        self.vwap = {tf: self.ind[tf]["vwap"] for tf in raw}
-
-    def bias(self, tf):
-        t, i = self.ctx[1][tf], self.ind[tf]
-        s = 2 * t.trend + t.label()
-
-        def sg(a, b):
-            return 0 if a is None or b is None else (1 if a > b else -1 if a < b else 0)
-        s += sg(i["close"], i["e50"]) + sg(i["e21"], i["e50"]) + sg(i["e50"], i["e200"])
-        return 1 if s >= 3 else -1 if s <= -3 else 0
-
-    def regime(self, prof):
-        P = PROFILES[prof]
-        i, st = self.ind[P["mtf"]], self.ctx[1][P["mtf"]]
-        adx, ar, rg = i["adx"] or 0, i["atr_ratio"] or 1.0, i["rng20"] or 9.0
-        N = len(st.c)
-        up = i["e21"] is not None and i["e50"] is not None and i["e21"] > i["e50"] and i["close"] > i["e50"]
-        dn = i["e21"] is not None and i["e50"] is not None and i["e21"] < i["e50"] and i["close"] < i["e50"]
-        if any(e["idx"] >= N - 9 and e["type"] in ("CHOCH", "MSS") for e in st.events):
-            return "REVERSAL"
-        if adx >= 22 and up and st.trend >= 0:
-            return "BULL_TREND"
-        if adx >= 22 and dn and st.trend <= 0:
-            return "BEAR_TREND"
-        if ar >= 1.4:
-            return "VOL_EXPANSION"
-        if rg <= 4.0 and adx < 20:
-            return "CONSOLIDATION"
-        if ar <= 0.7:
-            return "VOL_CONTRACTION"
-        if adx < 20:
-            return "SIDEWAYS"
-        return "BULL_TREND" if up else "BEAR_TREND" if dn else "SIDEWAYS"
-
-    @staticmethod
-    def regime_adj(reg, d, stype):
-        cont = stype == "CONTINUATION"
-        td = {"BULL_TREND": 1, "BEAR_TREND": -1}.get(reg, 0)
-        if td:
-            if td == d:
-                return (-2, 7) if cont else (0, 5)
-            return 6, 1
-        if reg in ("SIDEWAYS", "CONSOLIDATION"):
-            return (8, 1) if cont else (3, 5)
-        if reg == "VOL_EXPANSION":
-            return 4, 2
-        if reg == "VOL_CONTRACTION":
-            return 3, 3
-        if reg == "REVERSAL":
-            return (4, 3) if cont else (-1, 6)
-        return 3, 2
-
-    def cost(self, atr, price):
-        sp = 0.08 * atr if self.spread is None else max(self.spread, 0.03 * atr)
-        return sp + price * FEE_BPS_ROUND_TRIP / 1e4 + 0.02 * atr
-
-    def sweep_levels(self, d, P):
-        cx, out = self.ctx[d], []
-        for key, cls, lim in ((P["ltf"], "LTF", 40), (P["mtf"], "MTF", 25), (P["htf"], "HTF", 15)):
-            t = cx[key]
-            sw = t.sl[-lim:]
-            a = t.atr[-1] or 0
-            for idx, pr in sw:
-                out.append(dict(price=pr, avail=t.T[idx + t.n] + t.ms, cls=cls))
-            for i in range(len(sw)):
-                for j in range(i + 1, len(sw)):
-                    if abs(sw[i][1] - sw[j][1]) <= 0.15 * a and sw[j][0] - sw[i][0] <= 60:
-                        av = max(t.T[sw[i][0] + t.n], t.T[sw[j][0] + t.n]) + t.ms
-                        out.append(dict(price=min(sw[i][1], sw[j][1]), avail=av, cls="EQ"))
-        return out + self.sess[d]["lo"]
-
-    def target_levels(self, d, P, entry):
-        cx, out = self.ctx[d], []
-        lt = cx[P["ltf"]]
-        for key, cls, lim in ((P["ltf"], "LTF", 40), (P["mtf"], "MTF", 25), (P["htf"], "HTF", 15)):
-            if cls == "LTF" and not P["tp_ltf"]:
-                continue
-            t = cx[key]
-            sw = t.sh[-lim:]
-            a = t.atr[-1] or 0
-            for idx, pr in sw:
-                if pr > entry and max(t.H[idx + 1:]) < pr:
-                    out.append(dict(price=pr, avail=t.T[idx + t.n] + t.ms, cls=cls))
-            for i in range(len(sw)):
-                for j in range(i + 1, len(sw)):
-                    if abs(sw[i][1] - sw[j][1]) <= 0.15 * a and sw[j][0] - sw[i][0] <= 60:
-                        pr = max(sw[i][1], sw[j][1])
-                        if pr > entry and max(t.H[sw[j][0] + 1:]) < pr:
-                            av = max(t.T[sw[i][0] + t.n], t.T[sw[j][0] + t.n]) + t.ms
-                            out.append(dict(price=pr, avail=av, cls="EQ"))
-        out += [x for x in self.sess[d]["hi"] if x["price"] > entry]
-        return sorted([x for x in out if not lt.swept_hi(x["price"], x["avail"])], key=lambda x: x["price"])
-
-    def poi_hit(self, d, P, ext, s_ts):
-        cx = self.ctx[d]
-        for key in (P["mtf"], P["htf"]):
-            t = cx[key]
-            a = t.atr[-1]
-            if not a:
-                continue
-            for z in detect_zones(t, len(t.c) - 80, len(t.c) - 1):
-                if t.T[z["idx"]] + t.ms > s_ts:
-                    continue
-                if any(t.C[k] < z["lo"] - 0.02 * a for k in range(z["idx"] + 1, len(t.c))):
-                    continue
-                if z["lo"] - 0.3 * a <= ext <= z["hi"] + 0.3 * a:
-                    return f"{key} {z['type']}"
-        return None
-
-    def find(self, prof, d):
-        P = PROFILES[prof]
-        cx, real = self.ctx[d], self.ctx[1]
-        t, mt, ht = cx[P["ltf"]], cx[P["mtf"]], cx[P["htf"]]
-        N = len(t.c)
-        Lx = N - 1
-        atr = t.atr[Lx]
-        if not atr or N < 60:
-            return None, "no_atr"
-        bias = self.bias(P["htf"]) * d
-        mtrend = real[P["mtf"]].trend * d
-        reg = self.regime(prof)
-        levels = self.sweep_levels(d, P)
-        cands = []
-        for s in range(max(3, Lx - P["sweep_window"]), Lx - 1):
-            a_s = t.atr[s]
-            if not a_s:
-                continue
-            for lv in levels:
-                if lv["avail"] > t.T[s]:
-                    continue
-                depth = lv["price"] - t.L[s]
-                if depth < 0.05 * a_s or depth > 2.5 * a_s:
-                    continue
-                if t.C[s] > lv["price"]:
-                    rb = s
-                elif t.C[s + 1] > lv["price"]:
-                    rb = s + 1
-                else:
-                    continue
-                ok, k = True, s - 1
-                while k >= 0 and t.T[k] >= lv["avail"]:
-                    if t.L[k] < lv["price"]:
-                        ok = False
-                        break
-                    k -= 1
-                if not ok:
-                    continue
-                rng = t.H[s] - t.L[s]
-                rr = (t.C[s] - t.L[s]) / rng if rng > 0 else 0.0
-                dn = depth / a_s
-                q = CLS_W[lv["cls"]] * 7 + 3 * min(1.0, rr / 0.6) + (2 if 0.1 <= dn <= 1.2 else 1)
-                cands.append(dict(s=s, lv=lv, depth=dn, rej=rr, rb=rb, q=q))
-        if not cands:
-            return None, "no_sweep"
-        cands.sort(key=lambda x: (x["q"], x["s"]), reverse=True)
-        best, reason = None, "no_chain"
-        px_now = self.raw["5m"][-1][CC] * d
-        for cd in cands[:8]:
-            res, why = self._chain(prof, d, P, cd, t, mt, ht, atr, bias, mtrend, reg, px_now)
-            if res and (best is None or res["score"] > best["score"]):
-                best = res
-            elif not res:
-                reason = why
-        return (best, "ok") if best else (None, reason)
-
-    def _chain(self, prof, d, P, cd, t, mt, ht, atr, bias, mtrend, reg, px_now):
-        Lx, s = len(t.c) - 1, cd["s"]
-        ev = None
-        for e in t.events:
-            if e["idx"] > s and e["idx"] >= cd["rb"]:
-                ev = e
-                break
-        if ev is None:
-            return None, "no_mss"
-        if ev["dir"] != 1:
-            return None, "bear_break_first"
-        m = ev["idx"]
-        ext_idx = min(range(s, Lx + 1), key=lambda k: t.L[k])
-        ext = t.L[ext_idx]
-        if ext_idx > m:
-            return None, "failed_mss"
-        if Lx - m > P["mss_max_age"]:
-            return None, "stale_mss"
-        dl = [k for k in range(ext_idx + 1, m + 1) if t.disp(k, 1)]
-        if not dl:
-            return None, "no_displacement"
-        dsp = max(dl, key=lambda k: (t.C[k] - t.O[k]) / t.atr[k])
-        peak_idx = max(range(ext_idx, Lx + 1), key=lambda k: t.H[k])
-        peak = t.H[peak_idx]
-        leg = peak - ext
-        if leg < P["leg_min"] * atr:
-            return None, "small_leg"
-        stype = "REVERSAL" if ev["type"] in ("CHOCH", "MSS") else "CONTINUATION"
-        major = cd["lv"]["cls"] in MAJOR
-        thr_bias = 0
-        if bias == -1:
-            if not (stype == "REVERSAL" and ev["type"] == "MSS" and major and mtrend == 1):
-                return None, "htf_conflict"
-            thr_bias = 8
-        elif bias == 0:
-            if not (mtrend == 1 or (stype == "REVERSAL" and ev["type"] == "MSS" and major)):
-                return None, "htf_neutral_weak"
-            thr_bias = 3
-        else:
-            if stype == "CONTINUATION" and mtrend == -1:
-                return None, "mtf_conflict"
-        zs = [z for z in detect_zones(t, s, peak_idx) if z["idx"] > s and z["lo"] >= ext]
-        zs = merge_zones(zs, atr)
-        if not zs:
-            return None, "no_poi"
-        a_mtf = mt.atr[-1] or atr
-        hh = max(mt.H[-60:])
-        ll = min(mt.L[-60:])
-        ote_hi, ote_lo = peak - 0.62 * leg, peak - 0.79 * leg
-        poi_ctx = self.poi_hit(d, P, ext, t.T[s])
-        best, last_reason = None, "no_retest"
-        for z in zs:
-            ft, bad = None, False
-            for k in range(z["idx"] + 1, Lx + 1):
-                if t.C[k] < z["lo"] - 0.02 * atr:
-                    bad = True
-                    break
-                if ft is None and t.L[k] <= z["hi"]:
-                    ft = k
-            if bad or ft is None or ft < Lx - P["touch_bars"] + 1:
-                continue
-            if not (t.C[Lx] > t.O[Lx] and t.C[Lx] > z["lo"]):
-                last_reason = "no_confirm_candle"
-                continue
-            entry = min(t.C[Lx], z["hi"])
-            if t.C[Lx] - entry > P["max_dist"] * atr or abs(px_now - entry) > P["max_dist"] * atr:
-                last_reason = "entry_too_far"
-                continue
-            buf = max(P["sl_buf"] * atr, P["sl_buf_mtf"] * a_mtf)
-            sl = min(ext, z["lo"]) - buf
-            risk = entry - sl
-            if not (P["risk_min"] * atr <= risk <= P["risk_max"] * atr) or px_now <= sl:
-                last_reason = "risk_bounds"
-                continue
-            pos = (entry - ll) / (hh - ll) if hh - ll > 1e-9 else 0.5
-            if pos > 0.70:
-                last_reason = "premium_entry"
-                continue
-            cost = self.cost(atr, abs(entry))
-            tgt = None
-            for lv in self.target_levels(d, P, entry):
-                if lv["price"] - entry < MIN_ENTRY_TP_ATR * atr:
-                    continue
-                tp = lv["price"] - FRONT_RUN_ATR * atr
-                reward = tp - entry
-                if reward <= 0:
-                    continue
-                if reward > P["max_tp"] * atr:
-                    break
-                rr = (reward - cost) / (risk + cost)
-                if rr >= P["min_rr"]:
-                    tgt = (lv, tp, reward, rr)
-                    break
-                if lv["cls"] in MAJOR:
-                    break
-            if tgt is None:
-                last_reason = "target_space"
-                continue
-            lv_t, tp, reward, rr = tgt
-            if px_now >= tp:
-                continue
-            sc, comps = self._score(prof, d, P, dict(
-                bias=bias, mtrend=mtrend, ev=ev, t=t, mt=mt, m=m, cd=cd, z=z, pos=pos,
-                ote=(z["lo"] <= ote_hi and z["hi"] >= ote_lo), dsp=dsp, leg=leg, atr=atr,
-                rr=rr, reg=reg, stype=stype, ft=ft, Lx=Lx, poi_ctx=poi_ctx, entry=entry))
-            cand = dict(score=sc, comps=comps, entry=entry, zlo=z["lo"], zhi=z["hi"], sl=sl, tp=tp,
-                        risk=risk, reward=reward, cost=cost, rr=rr, stype=stype, regime=reg,
-                        poi=z["type"], liq=cd["lv"]["cls"], ev=ev["type"], bias=bias, mtrend=mtrend,
-                        sweep_ts=t.T[s], mss_ts=t.T[m], track_ts=t.T[Lx] + t.ms, thr_bias=thr_bias,
-                        ote=(z["lo"] <= ote_hi and z["hi"] >= ote_lo), poi_ctx=poi_ctx,
-                        tp_cls=lv_t["cls"], atr=atr, rvol=rvol_at(self.raw[P["ltf"]], dsp),
-                        scope="internal" if cd["lv"]["cls"] == "LTF" else "external")
-            if best is None or sc > best["score"]:
-                best = cand
-        return (best, "ok") if best else (None, last_reason)
-
-    def _score(self, prof, d, P, x):
-        t, atr, ev, cd, z = x["t"], x["atr"], x["ev"], x["cd"], x["z"]
-        S = {}
-        mtf_ev = any(e["dir"] == 1 and e["idx"] >= len(x["mt"].c) - 20 for e in x["mt"].events)
-        S["alignment"] = {1: 6, 0: 3, -1: 0}[x["bias"]] + {1: 4, 0: 2, -1: 0}[x["mtrend"]] + (2 if mtf_ev else 0)
-        base = {"MSS": 8, "CHOCH": 6, "BOS": 6}[ev["type"]]
-        S["structure"] = base + (2 if t.C[x["m"]] - ev["level"] >= 0.2 * atr else 0)
-        S["sweep"] = min(12.0, cd["q"])
-        ty = z["type"].split("+")
-        pb = 6 if ("FVG" in ty and "OB" in ty) else 5 if len(ty) > 1 else 3 if ty[0] == "SD" else 4
-        S["poi"] = pb + (2 if x["ote"] else 0) + (2 if x["pos"] <= 0.5 else 1 if x["pos"] <= 0.7 else 0) + (2 if x["poi_ctx"] else 0)
-        bd = (t.C[x["dsp"]] - t.O[x["dsp"]]) / t.atr[x["dsp"]]
-        lg = x["leg"] / atr
-        S["displacement"] = (5 if bd >= 1.6 else 4 if bd >= 1.2 else 3) + (3 if lg >= 3 else 2 if lg >= 2 else 1)
-        Lx = x["Lx"]
-        rng = t.H[Lx] - t.L[Lx]
-        wick = (min(t.O[Lx], t.C[Lx]) - t.L[Lx]) / rng if rng > 0 else 0
-        S["entry_confirm"] = (3 if wick >= 0.5 else 2) + (2 if t.C[Lx] > (z["lo"] + z["hi"]) / 2 else 0) + \
-                             (1 if t.C[Lx] - x["entry"] <= 0.25 * atr else 0)
-        i_m, i_l = self.ind[P["mtf"]], self.ind[P["ltf"]]
-
-        def sg(a, b):
-            return 0 if a is None or b is None else (1 if d * (a - b) > 0 else 0)
-        S["ema"] = 2 * (sg(i_m["e21"], i_m["e50"]) + sg(i_m["close"], i_m["e50"]) + sg(i_m["e50"], i_m["e200"]))
-        vw = self.vwap[P["ltf"]]
-        px = self.raw[P["ltf"]][-1][CC]
-        S["vwap"] = 0 if vw is None else 4 if d * (px - vw) > 0 else 2 if abs(px - vw) <= 0.5 * atr else 0
-        rs = i_l["rsi"]
-        rs = None if rs is None else (rs if d == 1 else 100 - rs)
-        S["rsi"] = 0 if rs is None else 4 if 38 <= rs <= 68 else 2 if (28 <= rs < 38 or 68 < rs <= 75) else 0
-        adx = i_m["adx"] or 0
-        if x["stype"] == "CONTINUATION":
-            S["adx"] = 3 if adx >= 22 else 1 if adx >= 16 else 0
-        else:
-            S["adx"] = 3 if adx <= 25 else 1
-        rv = rvol_at(self.raw[P["ltf"]], x["dsp"])
-        S["rvol"] = 1 if rv is None else 3 if rv >= 1.3 else 2 if rv >= 1.0 else 1 if rv >= 0.7 else 0
-        S["rr"] = clamp(3 + (x["rr"] - 2.0) * 3.5, 0, 8)
-        _, rsc = self.regime_adj(x["reg"], d, x["stype"])
-        S["regime"] = rsc
-        age_m = Lx - x["m"]
-        S["timing"] = (3 if age_m <= 6 else 1) + (2 if x["ft"] == Lx else 1)
-        total = int(round(sum(S.values())))
-        return clamp(total, 0, 100), {k: round(v, 1) for k, v in S.items()}
-
-
-# ============================================================================
-# STATS / LEARNING HELPERS
-# ============================================================================
-def blank():
-    return {"n": 0, "w": 0, "l": 0, "r": 0.0, "gp": 0.0, "gl": 0.0}
-
-
-def upd(b, R):
-    b["n"] += 1
-    b["r"] += R
-    if R > 0:
-        b["w"] += 1
-        b["gp"] += R
-    else:
-        b["l"] += 1
-        b["gl"] += -R
-
-
-def pf(b):
-    return b["gp"] / b["gl"] if b["gl"] > 0 else None
-
-
-def wr(b):
-    return 100.0 * b["w"] / b["n"] if b["n"] else 0.0
-
-
-def fmt_pf(b):
-    v = pf(b)
-    return "n/a" if v is None else f"{v:.2f}"
-
-
-# ============================================================================
-# ENGINE
-# ============================================================================
-class Engine:
-    def __init__(self):
-        self.now = int(time.time() * 1000)
-        self.last_req = 0.0
-        self.s = None
-        self.cache = {}
-        self.cache_dirty = False
-        self.spread = None
-        self.fatal_notes = []
-
-    # ---------------- state ----------------
-    def new_state(self):
-        return dict(schema=SCHEMA_VERSION, created=self.now, signals=[], history=[], seen=[],
-                    zones=[], outbox=[], sent=[], cooldowns={}, daily_sent="", ver=0,
-                    risk=dict(streak=0, pause_until=0, breaker_until=0, breaker_reset=0, pbreaker={}, last_loss_ts=0),
-                    stats=dict(total=blank(), profiles={p: blank() for p in PROFILES}, setups={}, regimes={},
-                               pois={}, liqs={}, bands={}, daily={},
-                               funnel=dict(signals=0, filled=0, expired=0, invalidated=0, timeouts=0, by_profile={})),
-                    recent=[], health=dict(bad_since=0, last_alert={}), run=dict(started=0, completed=0))
-
-    def migrate(self, st):
-        base = self.new_state()
-        for k, v in base.items():
-            st.setdefault(k, v)
-        for k, v in base["risk"].items():
-            st["risk"].setdefault(k, v)
-        for k, v in base["stats"].items():
-            st["stats"].setdefault(k, v)
-        for p in PROFILES:
-            st["stats"]["profiles"].setdefault(p, blank())
-        st["schema"] = SCHEMA_VERSION
+def load_state() -> dict:
+    if not STATE_PATH.exists():
+        log.info("No state file found - starting fresh state.")
+        return default_state()
+    try:
+        st = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        if not isinstance(st, dict):
+            raise ValueError("state root is not an object")
+        _deep_fill(st, default_state())
+        for key in ("active", "history", "outbox", "recent"):
+            if not isinstance(st[key], list):
+                raise ValueError(f"state field {key} invalid")
         return st
+    except Exception as e:
+        bad = STATE_PATH.with_name(f"state.corrupt.{int(time.time())}.json")
+        try:
+            STATE_PATH.replace(bad)
+            log.error("Corrupt state (%s). Quarantined as %s - starting fresh.", e, bad.name)
+        except OSError:
+            log.error("Corrupt state (%s) and quarantine failed - starting fresh.", e)
+        return default_state()
 
-    def load_state(self):
-        for path in (STATE_FILE, STATE_FILE + ".bak"):
-            if not os.path.exists(path):
-                continue
-            try:
-                with open(path, "r") as f:
-                    st = json.load(f)
-                if not isinstance(st, dict) or "schema" not in st:
-                    raise ValueError("bad structure")
-                if st["schema"] > SCHEMA_VERSION:
-                    raise ValueError("newer schema")
-                self.s = self.migrate(st)
-                if path.endswith(".bak"):
-                    self.fatal_notes.append("State file was corrupt; restored from backup.")
-                return
-            except Exception as e:
-                log.error("State load failed (%s): %s", path, e)
-        if os.path.exists(STATE_FILE) or os.path.exists(STATE_FILE + ".bak"):
-            self.fatal_notes.append("State corrupt and unrecoverable; started with fresh state.")
-        self.s = self.new_state()
 
-    @staticmethod
-    def dump(obj):
-        data = json.dumps(obj, indent=2)
-        return re.sub(r"\[\n\s*(-?[\d.eE+-]+(?:,\n\s*-?[\d.eE+-]+)*)\n\s*\]",
-                      lambda m: "[" + re.sub(r",\n\s*", ", ", m.group(1)) + "]", data)
+def trim_state(st: dict):
+    st["history"] = st["history"][-500:]
+    st["recent"] = st["recent"][-200:]
+    st["adaptive"]["history"] = st["adaptive"]["history"][-200:]
+    st["outbox"] = st["outbox"][-100:]
+    if len(st["daily"]) > 90:
+        for k in sorted(st["daily"])[:-90]:
+            del st["daily"][k]
+    if len(st["sent_keys"]) > 600:
+        for k, _ in sorted(st["sent_keys"].items(), key=lambda kv: kv[1])[:-500]:
+            del st["sent_keys"][k]
+    if len(st["msg_ids"]) > 600:
+        for k in list(st["msg_ids"])[:-500]:
+            del st["msg_ids"][k]
+    now = now_ms()
+    st["cooldowns"] = {k: v for k, v in st["cooldowns"].items() if v > now - 86_400_000}
 
-    @staticmethod
-    def atomic_write(path, data, backup=False):
-        tmp = path + ".tmp"
-        with open(tmp, "w") as f:
-            f.write(data)
+
+def save_state(st: dict):
+    trim_state(st)
+    tmp = STATE_PATH.with_name(STATE_PATH.name + ".tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(st, f, indent=1, sort_keys=True)
             f.flush()
             os.fsync(f.fileno())
-        if backup and os.path.exists(path):
+        os.replace(tmp, STATE_PATH)
+    finally:
+        if tmp.exists():
             try:
-                shutil.copyfile(path, path + ".bak")
-            except Exception as e:
-                log.warning("Backup failed: %s", e)
-        os.replace(tmp, path)
+                tmp.unlink()
+            except OSError:
+                pass
 
-    def save_state(self):
-        self.s["ver"] += 1
-        self.atomic_write(STATE_FILE, self.dump(self.s), backup=True)
-        if self.cache_dirty:
-            self.atomic_write(CACHE_FILE, self.dump(dict(schema=SCHEMA_VERSION, cache=self.cache)))
-            self.cache_dirty = False
 
-    def load_cache(self):
-        legacy = self.s.pop("cache", None)
+class RunLock:
+    """Exclusive non-blocking lock so overlapping local executions cannot interleave."""
+
+    def __init__(self):
+        key = hashlib.sha1(str(STATE_PATH.resolve()).encode()).hexdigest()[:12]
+        self.path = Path(tempfile.gettempdir()) / f"midas_ict_{key}.lock"
+        self.fd = None
+
+    def acquire(self) -> bool:
+        if fcntl is None:
+            return True
         try:
-            if os.path.exists(CACHE_FILE):
-                with open(CACHE_FILE, "r") as f:
-                    c = json.load(f)
-                if isinstance(c, dict) and isinstance(c.get("cache"), dict):
-                    self.cache = {k: v for k, v in c["cache"].items() if k in TF_MS and isinstance(v, list)}
-                    return
-                raise ValueError("bad structure")
-        except Exception as e:
-            log.error("Candle cache unreadable (%s); will refetch from Hyperliquid", e)
-        if isinstance(legacy, dict):
-            self.cache = {k: v for k, v in legacy.items() if k in TF_MS and isinstance(v, list)}
-            self.cache_dirty = True
+            self.fd = open(self.path, "w")
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
 
-    # ---------------- hyperliquid ----------------
-    def hl_post(self, payload, tries=4):
-        last = None
-        for a in range(tries):
-            gap = 0.3 - (time.time() - self.last_req)
-            if gap > 0:
-                time.sleep(gap)
+    def release(self):
+        if self.fd is not None and fcntl is not None:
             try:
-                req = urllib.request.Request(HL_URL, data=json.dumps(payload).encode(),
-                                             headers={"Content-Type": "application/json"})
-                with urllib.request.urlopen(req, timeout=20) as r:
-                    body = r.read()
-                self.last_req = time.time()
-                return json.loads(body)
+                fcntl.flock(self.fd, fcntl.LOCK_UN)
+                self.fd.close()
+            except OSError:
+                pass
+
+
+def bump_daily(st: dict, ms: int, key: str, val: float = 1):
+    d = st["daily"].setdefault(mnl_date(ms), {"generated": 0, "filled": 0, "tp": 0, "sl": 0,
+                                              "expired": 0, "net_r": 0.0})
+    d[key] = d.get(key, 0) + val
+
+
+# =============================================================================
+# 4. HYPERLIQUID CLIENT
+# =============================================================================
+class HLClient:
+    def __init__(self):
+        self._last = 0.0
+        self.requests = 0
+
+    def post(self, payload: dict):
+        body = json.dumps(payload).encode()
+        delay = 1.0
+        last_err = "unknown"
+        for attempt in range(HTTP_RETRIES + 1):
+            wait = self._last + MIN_REQ_INTERVAL - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            self._last = time.monotonic()
+            self.requests += 1
+            try:
+                req = urllib.request.Request(HL_URL, data=body, headers={
+                    "Content-Type": "application/json", "User-Agent": USER_AGENT})
+                with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
+                    return json.loads(r.read())
             except urllib.error.HTTPError as e:
-                self.last_req = time.time()
-                last = f"HTTP {e.code}"
-                if e.code not in (429, 500, 502, 503, 504):
-                    break
-            except Exception as e:
-                self.last_req = time.time()
-                last = repr(e)
-            time.sleep(min(30, 2.0 * (1.8 ** a) + random.random()))
-        raise RuntimeError(f"Hyperliquid request failed: {last}")
-
-    def validate_instrument(self):
-        meta = self.hl_post({"type": "meta", "dex": DEX})
-        for u in meta.get("universe", []):
-            name = str(u.get("name", "")).upper()
-            if name in (COIN.upper(), "GOLD") and not u.get("isDelisted"):
-                return True
-        return False
-
-    @staticmethod
-    def valid_row(r):
-        try:
-            o, h, l, c, v = r[CO], r[CH], r[CL], r[CC], r[CV]
-            if not all(math.isfinite(z) for z in (o, h, l, c, v)):
-                return False
-            return min(o, h, l, c) > 0 and v >= 0 and h >= max(o, c, l) and l <= min(o, c, h)
-        except Exception:
-            return False
-
-    def fetch_tf(self, tf):
-        ms = TF_MS[tf]
-        rows = self.cache.get(tf, [])
-        need = CACHE_LEN[tf]
-        if rows and self.now - rows[-1][0] <= need * ms:
-            start = rows[-1][0]
-        else:
-            start, rows = self.now - need * ms, []
-        data = self.hl_post({"type": "candleSnapshot",
-                             "req": {"coin": COIN, "interval": tf, "startTime": int(start), "endTime": int(self.now)}})
-        if not isinstance(data, list):
-            raise RuntimeError("unexpected candle payload")
-        merged = {r[0]: r for r in rows}
-        bad = 0
-        for x in data:
-            try:
-                r = [int(x["t"]), float(x["o"]), float(x["h"]), float(x["l"]), float(x["c"]), float(x["v"])]
-            except Exception:
-                bad += 1
-                continue
-            if r[0] + ms > self.now:
-                continue
-            if not self.valid_row(r):
-                bad += 1
-                continue
-            merged[r[0]] = r
-        out = [merged[k] for k in sorted(merged)][-need:]
-        if data and bad / max(len(data), 1) > 0.05:
-            raise RuntimeError(f"{tf}: {bad} invalid candles of {len(data)}")
-        self.cache[tf] = out
-        self.cache_dirty = True
-        return out
-
-    def check_quality(self, tf, rows):
-        ms = TF_MS[tf]
-        if len(rows) < MIN_BARS[tf]:
-            return f"{tf}: insufficient history ({len(rows)})"
-        age = self.now - (rows[-1][0] + ms)
-        if age > 2 * ms + 600000:
-            return f"{tf}: stale ({age // 60000} min old)"
-        w = rows[-100:]
-        span = (w[-1][0] - w[0][0]) // ms + 1
-        if (span - len(w)) / span > 0.15:
-            return f"{tf}: too many gaps"
-        w12 = rows[-12:]
-        if (w12[-1][0] - w12[0][0]) // ms + 1 - len(w12) > 2:
-            return f"{tf}: recent gaps"
-        for i in range(1, len(w)):
-            if abs(w[i][CC] / w[i - 1][CC] - 1) > 0.10:
-                return f"{tf}: abnormal price jump"
-        return None
-
-    def update_data(self):
-        reasons, raw = [], {}
-        try:
-            if not self.validate_instrument():
-                reasons.append(f"{COIN} not available on Hyperliquid")
-        except Exception as e:
-            reasons.append(f"instrument validation failed: {e}")
-        for tf in TF_MS:
-            try:
-                rows = self.fetch_tf(tf)
-            except Exception as e:
-                rows = self.cache.get(tf, [])
-                reasons.append(f"{tf}: fetch failed ({e})")
-            raw[tf] = rows
-            q = self.check_quality(tf, rows)
-            if q:
-                reasons.append(q)
-        try:
-            bk = self.hl_post({"type": "l2Book", "coin": COIN}, tries=2)
-            bids, asks = bk["levels"][0], bk["levels"][1]
-            self.spread = max(0.0, float(asks[0]["px"]) - float(bids[0]["px"]))
-        except Exception:
-            self.spread = None
-        return raw, reasons
-
-    # ---------------- telegram ----------------
-    def tg_send(self, text):
-        tok, chat = os.environ.get("TG_BOT_TOKEN"), os.environ.get("TG_CHAT_ID")
-        if not tok or not chat:
-            log.warning("Telegram credentials missing; message dropped")
-            return "nocfg"
-        url = f"https://api.telegram.org/bot{tok}/sendMessage"
-        for mode in ("HTML", None):
-            payload = {"chat_id": chat, "disable_web_page_preview": True}
-            if mode:
-                payload["parse_mode"] = mode
-                payload["text"] = text[:4000]
-            else:
-                payload["text"] = re.sub(r"<[^>]+>", "", html.unescape(text))[:4000]
-            fallback = False
-            for a in range(4):
-                try:
-                    req = urllib.request.Request(url, data=json.dumps(payload).encode(),
-                                                 headers={"Content-Type": "application/json"})
-                    with urllib.request.urlopen(req, timeout=20) as r:
-                        if json.loads(r.read()).get("ok"):
-                            return "ok"
-                except urllib.error.HTTPError as e:
-                    body = ""
-                    try:
-                        body = e.read().decode()
-                    except Exception:
-                        pass
-                    if e.code == 429:
-                        ra = 3
-                        try:
-                            ra = int(json.loads(body)["parameters"]["retry_after"])
-                        except Exception:
-                            pass
-                        time.sleep(min(ra, 30) + 1)
-                        continue
-                    if e.code == 400 and mode == "HTML":
-                        fallback = True
-                        break
-                    if 400 <= e.code < 500:
-                        log.error("Telegram fatal %s: %s", e.code, body[:200])
-                        return "fatal"
-                except Exception as e:
-                    log.warning("Telegram error: %r", e)
-                time.sleep(2 ** a)
-            if not fallback:
-                break
-        return "fail"
-
-    def enqueue(self, mid, text):
-        if mid in self.s["sent"] or any(o["id"] == mid for o in self.s["outbox"]):
-            return
-        self.s["outbox"].append(dict(id=mid, text=text, ts=self.now, tries=0))
-        self.s["outbox"] = self.s["outbox"][-100:]
-
-    def flush(self):
-        for o in list(self.s["outbox"]):
-            if self.now - o["ts"] > 24 * 3600000 or o["tries"] >= 8:
-                self.s["outbox"].remove(o)
-                continue
-            res = self.tg_send(o["text"])
-            if res in ("ok", "fatal", "nocfg"):
-                self.s["outbox"].remove(o)
-                self.s["sent"] = (self.s["sent"] + [o["id"]])[-600:]
-                self.save_state()
-            else:
-                o["tries"] += 1
-                self.save_state()
-                break
-        self.save_state()
-
-    def alert(self, key, text, cooldown_ms=6 * 3600000):
-        la = self.s["health"]["last_alert"]
-        if self.now - la.get(key, 0) < cooldown_ms:
-            return
-        la[key] = self.now
-        self.enqueue(f"health:{key}:{self.now // cooldown_ms}", "⚠️ <b>GOLD ENGINE ALERT</b>\n" + html.escape(text))
-
-    # ---------------- risk / learning ----------------
-    def today(self):
-        return utc_date(self.now)
-
-    def day_stats(self, date):
-        return self.s["stats"]["daily"].setdefault(date, dict(n=0, w=0, l=0, r=0.0, sig=0))
-
-    def learning_delta(self, prof, stype, reg, poi, liq):
-        st = self.s["stats"]
-        d = 0.0
-        p = st["profiles"][prof]
-        if p["n"] >= MIN_N_PROFILE:
-            d += clamp(-(p["r"] / p["n"]) * 6, -3, 5)
-        for grp, key in (("setups", stype), ("regimes", reg), ("pois", poi), ("liqs", liq)):
-            b = st[grp].get(f"{prof}|{key}")
-            if b and b["n"] >= MIN_N_BUCKET:
-                d += clamp(-(b["r"] / (b["n"] + MIN_N_BUCKET)) * 5, -1.5, 2.5)
-        return clamp(d, -4, 8)
-
-    def calibration_text(self, prof, score):
-        b = self.s["stats"]["bands"].get(f"{prof}|{int(score // 10) * 10}")
-        if b and b["n"] >= MIN_N_CALIB:
-            return f"Calibration: {wr(b):.0f}% hit rate in this score band (n={b['n']}, {b['r'] / b['n']:+.2f}R avg)"
-        n = b["n"] if b else 0
-        return f"Calibration: building history (n={n}/{MIN_N_CALIB}); score is not a win probability"
-
-    def gate(self, prof):
-        rk = self.s["risk"]
-        if self.now < rk["breaker_until"]:
-            return False, "global breaker"
-        if self.now < rk["pause_until"]:
-            return False, "loss-streak pause"
-        if self.now < rk["pbreaker"].get(prof, 0):
-            return False, "profile breaker"
-        if self.now < self.s["cooldowns"].get(prof, 0):
-            return False, "cooldown"
-        if self.day_stats(self.today())["r"] <= -DAILY_LOSS_R:
-            return False, "daily loss limit"
-        return True, ""
-
-    def check_breakers(self, close_ts):
-        rk = self.s["risk"]
-        rec = [r for r in self.s["recent"] if r["ts"] > rk["breaker_reset"]]
-        last = rec[-20:]
-        if len(last) >= 10:
-            tot = sum(r["R"] for r in last)
-            gp = sum(r["R"] for r in last if r["R"] > 0)
-            gl = -sum(r["R"] for r in last if r["R"] <= 0)
-            if tot <= -8 or (len(last) >= 12 and gl > 0 and gp / gl < 0.5):
-                rk["breaker_until"] = close_ts + 24 * 3600000
-                rk["breaker_reset"] = close_ts
-                self.enqueue(f"breaker:global:{close_ts}",
-                             f"🛑 <b>GOLD circuit breaker</b>\nNew signals paused 24h (last {len(last)} trades: {tot:+.1f}R).")
-        for prof in PROFILES:
-            pr = [r for r in rec if r["profile"] == prof][-15:]
-            if len(pr) >= 8 and sum(r["R"] for r in pr) <= -7 and close_ts >= rk["pbreaker"].get(prof, 0):
-                rk["pbreaker"][prof] = close_ts + 24 * 3600000
-                self.s["recent"] = [r for r in self.s["recent"] if r["profile"] != prof or r["ts"] > close_ts]
-                self.enqueue(f"breaker:{prof}:{close_ts}",
-                             f"🛑 <b>GOLD {prof} breaker</b>\n{prof} paused 24h ({sum(r['R'] for r in pr):+.1f}R over last {len(pr)}).")
-
-    # ---------------- signal lifecycle ----------------
-    def resolve(self, sg, result, R, ts):
-        sg["status"], sg["close_ts"], sg["R"] = result, ts, (round(R, 3) if R is not None else None)
-        st, P = self.s["stats"], PROFILES[sg["profile"]]
-        fn = st["funnel"]
-        if result in ("TP", "SL", "TIMEOUT"):
-            if result == "TIMEOUT":
-                fn["timeouts"] += 1
-            upd(st["total"], R)
-            upd(st["profiles"][sg["profile"]], R)
-            for grp, key in (("setups", sg["setup"]), ("regimes", sg["regime"]), ("pois", sg["poi"]), ("liqs", sg["liq"])):
-                upd(st[grp].setdefault(f"{sg['profile']}|{key}", blank()), R)
-            upd(st["bands"].setdefault(f"{sg['profile']}|{int(sg['score'] // 10) * 10}", blank()), R)
-            dd = self.day_stats(utc_date(ts))
-            dd["n"] += 1
-            dd["r"] += R
-            dd["w" if R > 0 else "l"] += 1
-            self.s["recent"] = (self.s["recent"] + [dict(ts=ts, R=R, profile=sg["profile"])])[-100:]
-            rk = self.s["risk"]
-            if R > 0:
-                rk["streak"] = 0
-            else:
-                rk["streak"] += 1
-                rk["last_loss_ts"] = ts
-                self.s["cooldowns"][sg["profile"]] = max(self.s["cooldowns"].get(sg["profile"], 0),
-                                                         ts + P["loss_cd_min"] * 60000)
-                if rk["streak"] >= 5:
-                    rk["pause_until"] = max(rk["pause_until"], ts + 12 * 3600000)
-                elif rk["streak"] >= 3:
-                    rk["pause_until"] = max(rk["pause_until"], ts + 3 * 3600000)
-            self.check_breakers(ts)
-        elif result == "EXPIRED":
-            fn["expired"] += 1
-        elif result == "INVALIDATED":
-            fn["invalidated"] += 1
-        self.enqueue(f"sig:{sg['id']}:{result}", self.fmt_close(sg))
-        self.s["history"] = (self.s["history"] + [sg])[-400:]
-        self.s["signals"] = [x for x in self.s["signals"] if x["id"] != sg["id"]]
-
-    def step(self, sg, x):
-        d, t = sg["d"], x[CT]
-        end = t + TF_MS["5m"]
-        hi, lo, cl = x[CH], x[CL], x[CC]
-        entry, sl, tp, risk, cost = sg["entry"], sg["sl"], sg["tp"], sg["risk"], sg["cost"]
-        P = PROFILES[sg["profile"]]
-        if sg["status"] == "PENDING":
-            if t >= sg["expires_ts"]:
-                self.resolve(sg, "EXPIRED", None, t)
-                return True
-            filled = lo <= entry if d == 1 else hi >= entry
-            if filled:
-                sg["status"], sg["fill_ts"], sg["last_ts"] = "ACTIVE", t, t
-                self.s["stats"]["funnel"]["filled"] += 1
-                fb = self.s["stats"]["funnel"]["by_profile"].setdefault(sg["profile"], dict(signals=0, filled=0))
-                fb["filled"] += 1
-                if (lo <= sl) if d == 1 else (hi >= sl):
-                    self.resolve(sg, "SL", -(1 + cost / risk), end)
-                    return True
-                return False
-            fav = hi >= tp if d == 1 else lo <= tp
-            prog = ((hi - entry) if d == 1 else (entry - lo)) / abs(tp - entry)
-            if fav or prog >= 0.6:
-                self.resolve(sg, "INVALIDATED", None, t)
-                return True
-            sg["last_ts"] = t
-            return False
-        sl_hit = lo <= sl if d == 1 else hi >= sl
-        tp_hit = hi >= tp if d == 1 else lo <= tp
-        if sl_hit:
-            self.resolve(sg, "SL", -(1 + cost / risk), end)
-            return True
-        if tp_hit:
-            self.resolve(sg, "TP", (sg["reward"] - cost) / risk, end)
-            return True
-        if end - sg["fill_ts"] >= P["hold_min"] * 60000:
-            self.resolve(sg, "TIMEOUT", (d * (cl - entry) - cost) / risk, end)
-            return True
-        sg["last_ts"] = t
-        return False
-
-    def monitor(self, c5):
-        for sg in list(self.s["signals"]):
-            if sg["status"] not in ("PENDING", "ACTIVE"):
-                continue
-            start = max(sg["track_ts"], sg["last_ts"] + 1) if sg["last_ts"] else sg["track_ts"]
-            for x in c5:
-                if x[CT] < start:
+                last_err = f"HTTP {e.code}"
+                if e.code == 429 or e.code >= 500:
+                    ra = fnum(e.headers.get("Retry-After")) if e.headers else None
+                    time.sleep(min(ra if ra else delay, 20))
+                    delay = min(delay * 2, 16)
                     continue
-                if self.step(sg, x):
-                    break
+                raise HLError(f"{payload.get('type')}: {last_err}")
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, json.JSONDecodeError) as e:
+                last_err = f"{type(e).__name__}"
+                time.sleep(delay + random.random() * 0.3)
+                delay = min(delay * 2, 16)
+        raise HLError(f"{payload.get('type')}: retries exhausted ({last_err})")
 
-    # ---------------- generation ----------------
-    def open_signals(self):
-        return [x for x in self.s["signals"] if x["status"] in ("PENDING", "ACTIVE")]
-
-    def generate(self, an):
-        cands = []
-        for prof in PROFILES:
-            ok, why = self.gate(prof)
-            if not ok:
-                log.info("%s gated: %s", prof, why)
-                continue
-            for d in (1, -1):
-                try:
-                    res, reason = an.find(prof, d)
-                except Exception as e:
-                    log.exception("analysis error %s %s", prof, d)
-                    self.alert(f"analysis:{prof}", f"Analysis error ({prof}): {e!r}")
-                    continue
-                if not res:
-                    log.info("%s %s: no setup (%s)", prof, "LONG" if d == 1 else "SHORT", reason)
-                    continue
-                reg_d, _ = an.regime_adj(res["regime"], d, res["stype"])
-                ld = self.learning_delta(prof, res["stype"], res["regime"], res["poi"], res["liq"])
-                thr = PROFILES[prof]["base_thr"] + reg_d + res["thr_bias"] + ld
-                res.update(d=d, prof=prof, thr=thr, learn=ld)
-                if res["score"] < thr:
-                    log.info("%s %s rejected: score %s < thr %.1f", prof, d, res["score"], thr)
-                    continue
-                cands.append(res)
-        cands.sort(key=lambda r: r["score"], reverse=True)
-        created = []
-        for r in cands:
-            sg = self.try_create(r, an)
-            if sg:
-                created.append(sg)
-        return created
-
-    def try_create(self, r, an):
-        prof, d = r["prof"], r["d"]
-        P = PROFILES[prof]
-        entry, zlo, zhi, sl, tp = (d * r["entry"], d * r["zlo"], d * r["zhi"], d * r["sl"], d * r["tp"])
-        if d == -1:
-            zlo, zhi = zhi, zlo
-        key = f"{prof}|{d}|{r['sweep_ts']}|{r['mss_ts']}"
-        if key in self.s["seen"]:
-            return None
-        opens = self.open_signals()
-        if len(opens) >= MAX_OPEN_TOTAL or len([o for o in opens if o["profile"] == prof]) >= P["max_open"]:
-            log.info("%s skipped: concurrency cap", prof)
-            return None
-        if any(o["d"] != d for o in opens):
-            log.info("%s skipped: conflicting open signal", prof)
-            return None
-        for o in opens:
-            if zone_overlap(zlo, zhi, o["zlo"], o["zhi"]) or abs(entry - o["entry"]) <= 0.5 * r["atr"]:
-                log.info("%s skipped: duplicate of open signal", prof)
-                return None
-        self.s["zones"] = [z for z in self.s["zones"] if self.now - z["ts"] <= SIGNAL_ZONE_TTL_MS]
-        if any(z["d"] == d and zone_overlap(zlo, zhi, z["lo"], z["hi"]) for z in self.s["zones"]):
-            log.info("%s skipped: zone recently signaled", prof)
-            return None
-        sid = hashlib.sha1(f"{key}|{round(entry, 2)}".encode()).hexdigest()[:10]
-        sg = dict(id=sid, profile=prof, d=d, dir="LONG" if d == 1 else "SHORT", setup=r["stype"],
-                  entry=round(entry, 4), zlo=round(zlo, 4), zhi=round(zhi, 4), sl=round(sl, 4), tp=round(tp, 4),
-                  risk=round(r["risk"], 4), reward=round(r["reward"], 4), cost=round(r["cost"], 4),
-                  rr=round(r["rr"], 2), score=r["score"], comps=r["comps"], regime=r["regime"], poi=r["poi"],
-                  liq=r["liq"], ev=r["ev"], scope=r["scope"], ote=r["ote"], poi_ctx=r["poi_ctx"],
-                  bias=r["bias"], mtrend=r["mtrend"], tp_cls=r["tp_cls"], rvol=r["rvol"],
-                  status="PENDING", created_ts=self.now, track_ts=r["track_ts"],
-                  expires_ts=r["track_ts"] + P["pend_min"] * 60000, fill_ts=None, close_ts=None,
-                  R=None, last_ts=0, thr=round(r["thr"], 1), cal=self.calibration_text(prof, r["score"]))
-        self.s["signals"].append(sg)
-        self.s["seen"] = (self.s["seen"] + [key])[-400:]
-        self.s["zones"].append(dict(ts=self.now, d=d, lo=zlo, hi=zhi))
-        self.s["cooldowns"][prof] = max(self.s["cooldowns"].get(prof, 0), self.now + P["cd_min"] * 60000)
-        fn = self.s["stats"]["funnel"]
-        fn["signals"] += 1
-        fb = fn["by_profile"].setdefault(prof, dict(signals=0, filled=0))
-        fb["signals"] += 1
-        self.enqueue(f"sig:{sid}:NEW", self.fmt_new(sg))
-        log.info("SIGNAL %s %s %s entry=%s sl=%s tp=%s rr=%s score=%s", prof, sg["dir"], sid,
-                 sg["entry"], sg["sl"], sg["tp"], sg["rr"], sg["score"])
-        return sg
-
-    # ---------------- formatting ----------------
-    @staticmethod
-    def liq_name(sg):
-        hi = sg["d"] == -1
-        n = {"PD": "PDH" if hi else "PDL", "AS": "Asian high" if hi else "Asian low",
-             "EQ": "equal highs" if hi else "equal lows", "HTF": "HTF swing", "MTF": "MTF swing", "LTF": "LTF swing"}[sg["liq"]]
-        return ("buy-side" if hi else "sell-side") + f" sweep ({n}, {sg['scope']})"
-
-    def fmt_new(self, sg):
-        e = "🟢" if sg["d"] == 1 else "🔴"
-        return "\n".join([
-            f"{e} <b>GOLD {sg['dir']}</b> | {sg['profile']}",
-            f"Confidence: <b>{sg['score']}/100</b> | Net R:R: <b>{sg['rr']:.2f}</b>",
-            "",
-            f"<pre>Entry {fp(sg['entry'])}\nTP    {fp(sg['tp'])}\nSL    {fp(sg['sl'])}</pre>",
-            f"Regime: {sg['regime']}",
-        ])
-
-    def fmt_close(self, sg):
-        names = {"TP": "✅ TP HIT", "SL": "❌ SL HIT", "EXPIRED": "⌛ SIGNAL EXPIRED (not filled)",
-                 "INVALIDATED": "🚫 SIGNAL INVALIDATED (target space consumed before fill)",
-                 "TIMEOUT": "⏱ TIME STOP"}
-        t = f"{names[sg['status']]}\nGOLD {sg['dir']} | {sg['profile']} | id {sg['id']}\n" \
-            f"Entry {fp(sg['entry'])} | TP {fp(sg['tp'])} | SL {fp(sg['sl'])}"
-        if sg["R"] is not None:
-            t += f"\nResult: {sg['R']:+.2f}R (net of costs)"
-        return t
-
-    def fmt_summary(self, date):
-        st = self.s["stats"]
-        dd = st["daily"].get(date, dict(n=0, w=0, l=0, r=0.0))
-        tot = st["total"]
-        fn = st["funnel"]
-        opens = self.open_signals()
-        lines = [f"📊 <b>GOLD daily summary {date} (UTC)</b>",
-                 f"Today: {dd['n']} closed | {dd['w']}W/{dd['l']}L | {dd['r']:+.2f}R",
-                 f"Open: {len([o for o in opens if o['status'] == 'PENDING'])} pending, "
-                 f"{len([o for o in opens if o['status'] == 'ACTIVE'])} active"]
-        if tot["n"]:
-            lines.append(f"Overall: {tot['n']} resolved | WR {wr(tot):.0f}% | Net {tot['r']:+.2f}R | "
-                         f"PF {fmt_pf(tot)} | Avg {tot['r'] / tot['n']:+.2f}R")
-        else:
-            lines.append("Overall: no resolved signals yet")
-        for p in PROFILES:
-            b = st["profiles"][p]
-            fb = fn["by_profile"].get(p, dict(signals=0, filled=0))
-            fr = f"{100 * fb['filled'] / fb['signals']:.0f}%" if fb["signals"] else "n/a"
-            if b["n"]:
-                lines.append(f"{p}: {b['n']} resolved | WR {wr(b):.0f}% | {b['r']:+.2f}R | PF {fmt_pf(b)} | fill {fr}")
-            else:
-                lines.append(f"{p}: {fb['signals']} signals | none resolved | fill {fr}")
-        lines.append(f"Signals {fn['signals']} | filled {fn['filled']} | expired {fn['expired']} | "
-                     f"invalidated {fn['invalidated']} | time stops {fn['timeouts']}")
-        top = sorted([(k, b) for k, b in st["setups"].items() if b["n"] >= 5], key=lambda kb: kb[1]["r"], reverse=True)[:3]
-        if top:
-            lines.append("Setups: " + "; ".join(f"{k.replace('|', ' ')} {b['r']:+.1f}R/{b['n']}" for k, b in top))
-        rk = self.s["risk"]
-        paused = [n for n, u in (("global", rk["breaker_until"]), ("streak", rk["pause_until"])) if self.now < u]
-        lines.append("Safety: " + ("paused (" + ", ".join(paused) + ")" if paused else "all clear") +
-                     f" | loss streak {rk['streak']}")
-        return "\n".join(lines)
-
-    def maybe_summary(self):
-        dt = datetime.fromtimestamp(self.now / 1000.0, tz=timezone.utc)
-        target = self.today() if dt.hour >= SUMMARY_HOUR_UTC else utc_date(self.now - DAY_MS)
-        if self.s["daily_sent"] >= target or target < utc_date(self.s["created"]):
-            return
-        self.enqueue(f"daily:{target}", self.fmt_summary(target))
-        self.s["daily_sent"] = target
-
-    # ---------------- run ----------------
-    def run(self):
-        self.load_state()
-        self.load_cache()
-        if self.s["run"]["started"] and not self.s["run"]["completed"]:
-            log.warning("Previous run did not complete; continuing safely")
-        self.s["run"] = dict(started=self.now, completed=0)
-        for n in self.fatal_notes:
-            self.alert("state", n, 3600000)
-        self.flush()
-        raw, reasons = self.update_data()
-        self.save_state()
-        c5 = self.cache.get("5m", [])
-        if c5:
-            self.monitor(c5)
-        self.save_state()
-        h = self.s["health"]
-        if reasons:
-            log.warning("Data issues: %s", "; ".join(reasons))
-            if not h["bad_since"]:
-                h["bad_since"] = self.now
-            if self.now - h["bad_since"] > 2 * 3600000 and not is_market_closed_window(self.now):
-                self.alert("data", "Market data unavailable/unreliable; new signals suppressed.\n" + "\n".join(reasons[:6]))
-        else:
-            h["bad_since"] = 0
-            try:
-                an = Analyzer(raw, self.now, self.spread)
-                self.generate(an)
-            except Exception as e:
-                log.exception("generation failed")
-                self.alert("generate", f"Signal generation failed: {e!r}")
-        self.maybe_summary()
-        self.save_state()
-        self.flush()
-        self.s["run"]["completed"] = self.now
-        self.save_state()
+    def candles(self, coin: str, tf: str, start: int, end: int):
+        return self.post({"type": "candleSnapshot",
+                          "req": {"coin": coin, "interval": tf, "startTime": int(start), "endTime": int(end)}})
 
 
-def main():
-    eng = Engine()
+def _universe(meta) -> list:
+    if not isinstance(meta, dict) or not isinstance(meta.get("universe"), list):
+        raise DataError("meta response malformed")
+    return meta["universe"]
+
+
+def _find_gold(universe: list):
+    hits = []
+    for i, u in enumerate(universe):
+        if not isinstance(u, dict):
+            continue
+        name = str(u.get("name", ""))
+        up = name.upper()
+        if up == HL_COIN_HINT.upper():
+            return i, u
+        if up == "GOLD" or up.endswith(":GOLD"):
+            hits.append((i, u))
+    return hits[0] if hits else (None, None)
+
+
+def discover_market(hl: HLClient) -> dict:
+    """Validate the GOLD instrument against live Hyperliquid metadata (every scan)."""
+    meta = hl.post({"type": "meta", "dex": HL_DEX})
+    i, u = _find_gold(_universe(meta))
+    if u is None:
+        return {"ok": False, "reason": f"GOLD not present in live '{HL_DEX}' universe"}
+    if u.get("isDelisted"):
+        return {"ok": False, "reason": f"{u.get('name')} is delisted"}
+    mc = hl.post({"type": "metaAndAssetCtxs", "dex": HL_DEX})
+    if not (isinstance(mc, list) and len(mc) == 2 and isinstance(mc[1], list)):
+        raise DataError("metaAndAssetCtxs malformed")
+    j, u2 = _find_gold(_universe(mc[0]))
+    if u2 is None or u2.get("isDelisted") or j >= len(mc[1]) or not isinstance(mc[1][j], dict):
+        return {"ok": False, "reason": "GOLD missing/delisted in metaAndAssetCtxs"}
+    if u2.get("name") != u.get("name"):
+        return {"ok": False, "reason": "GOLD name mismatch between meta endpoints"}
+    return {"ok": True, "coin": u["name"], "ctx": mc[1][j], "meta": u2}
+
+
+def gather_prices(hl: HLClient, mkt: dict, c5_last_close) -> dict:
+    ctx = mkt["ctx"]
+    coin = mkt["coin"]
+    p = {"mark": fnum(ctx.get("markPx")), "oracle": fnum(ctx.get("oraclePx")),
+         "mid_ctx": fnum(ctx.get("midPx")), "funding": fnum(ctx.get("funding")),
+         "oi": fnum(ctx.get("openInterest")), "vol24": fnum(ctx.get("dayNtlVlm")),
+         "all_mids": None, "bid": None, "ask": None, "depth": None}
     try:
-        eng.run()
-    except Exception as e:
-        log.exception("Fatal engine error")
+        am = hl.post({"type": "allMids", "dex": HL_DEX})
+        if isinstance(am, dict):
+            p["all_mids"] = fnum(am.get(coin))
+    except (HLError, DataError) as e:
+        log.warning("allMids unavailable: %s", e)
+    try:
+        bk = hl.post({"type": "l2Book", "coin": coin})
+        lv = bk.get("levels") if isinstance(bk, dict) else None
+        if lv and len(lv) == 2 and lv[0] and lv[1]:
+            bid, ask = fnum(lv[0][0]["px"]), fnum(lv[1][0]["px"])
+            if bid and ask and 0 < bid < ask:
+                p["bid"], p["ask"] = bid, ask
+                p["depth"] = sum(fnum(x.get("sz")) or 0 for x in lv[0][:5]) + sum(fnum(x.get("sz")) or 0 for x in lv[1][:5])
+    except (HLError, DataError, KeyError, TypeError) as e:
+        log.warning("l2Book unavailable: %s", e)
+    if p["bid"] and p["ask"]:
+        price = (p["bid"] + p["ask"]) / 2
+        p["spread"] = p["ask"] - p["bid"]
+    else:
+        price = p["mid_ctx"] or p["all_mids"] or p["mark"]
+        p["spread"] = None
+    if not price or price <= 0:
+        raise DataError("no valid market price available")
+    refs = [v for v in (p["mark"], p["mid_ctx"], p["all_mids"], price) if v]
+    if max(refs) / min(refs) - 1 > 0.01:
+        raise DataError(f"market price sources disagree ({min(refs):.2f}..{max(refs):.2f})")
+    if p["oracle"] and abs(p["oracle"] / price - 1) > 0.02:
+        raise DataError("oracle price deviates >2% from market price")
+    if c5_last_close and abs(price / c5_last_close - 1) > 0.01:
+        raise DataError("market price inconsistent with latest M5 candle (>1%)")
+    p["price"] = price
+    return p
+
+
+def parse_candles(raw, tf: str, now: int) -> list:
+    if not isinstance(raw, list):
+        raise DataError(f"candle payload for {tf} malformed")
+    tfm = TF_MS[tf]
+    seen = {}
+    for r in raw:
         try:
-            if eng.s is None:
-                eng.load_state()
-            eng.alert("fatal", f"Engine error: {e!r}", 3600000)
-            eng.save_state()
-            eng.flush()
-        except Exception:
-            log.exception("Failed to report fatal error")
-    return 0
+            t = int(r["t"])
+            o, h, l, c = (float(r[k]) for k in ("o", "h", "l", "c"))
+            v = float(r.get("v", 0) or 0)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not all(map(math.isfinite, (o, h, l, c, v))) or min(o, h, l, c) <= 0:
+            continue
+        if h < l or h < max(o, c) - 1e-9 or l > min(o, c) + 1e-9:
+            continue
+        if t + tfm > now:          # still-forming candle: never used
+            continue
+        seen[t] = Candle(t, o, h, l, c, v)   # duplicate removal (latest wins)
+    return [seen[k] for k in sorted(seen)]
+
+
+def fetch_tf(hl: HLClient, coin: str, tf: str, count: int, now: int) -> list:
+    count = min(count, 4900)
+    raw = hl.candles(coin, tf, now - count * TF_MS[tf], now)
+    return parse_candles(raw, tf, now)
+
+
+def quality_check(c: list, tf: str, now: int):
+    if len(c) < 60:
+        return False, f"{tf}: only {len(c)} candles"
+    age = now - (c[-1].t + TF_MS[tf])
+    if age > STALE_MAX_MS[tf]:
+        return False, f"{tf}: stale data (last close {age // 60000} min ago)"
+    if tf in ("5m", "15m", "1h"):
+        k = 24
+        span = (c[-1].t - c[-k].t) / TF_MS[tf] + 1
+        missing = (span - k) / span
+        if missing > 0.34:
+            return False, f"{tf}: {missing:.0%} of last {k} candles missing"
+    return True, ""
+
+
+# =============================================================================
+# 5. TELEGRAM
+# =============================================================================
+def tg_creds():
+    return os.environ.get("TG_BOT_TOKEN", "").strip(), os.environ.get("TG_CHAT_ID", "").strip()
+
+
+def tg_send(text: str, reply_to=None):
+    """Returns (ok, message_id, error). Handles timeouts, 429 and 5xx with retries."""
+    token, chat = tg_creds()
+    if not token or not chat:
+        return False, None, "missing TG_BOT_TOKEN / TG_CHAT_ID"
+    if len(text) > 4000:
+        text = text[:3990] + "…"
+    payload = {"chat_id": chat, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
+    if reply_to:
+        payload["reply_parameters"] = {"message_id": int(reply_to), "allow_sending_without_reply": True}
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    body = json.dumps(payload).encode()
+    delay = 1.5
+    err = "unknown"
+    for _ in range(4):
+        try:
+            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json",
+                                                                   "User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
+                data = json.loads(r.read())
+            if data.get("ok"):
+                return True, data["result"]["message_id"], ""
+            err = f"api error {data.get('description')}"
+            return False, None, err
+        except urllib.error.HTTPError as e:
+            try:
+                info = json.loads(e.read())
+            except Exception:
+                info = {}
+            err = f"HTTP {e.code} {info.get('description', '')}".strip()
+            if e.code == 429:
+                wait = fnum((info.get("parameters") or {}).get("retry_after")) or delay
+                if wait > 25:
+                    return False, None, f"rate limited (retry_after={wait:.0f}s)"
+                time.sleep(wait + 0.5)
+                continue
+            if e.code >= 500:
+                time.sleep(delay)
+                delay *= 2
+                continue
+            return False, None, scrub(err)
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, json.JSONDecodeError) as e:
+            err = type(e).__name__
+            time.sleep(delay)
+            delay *= 2
+    return False, None, scrub(err)
+
+
+def fmt_signal(sig: dict) -> str:
+    # <code> makes every price tap-to-copy on its own in Telegram.
+    return (f"GOLD {sig['dir']}\n\n"
+            f"Entry: <code>{px(sig['entry'])}</code>\n"
+            f"TP: <code>{px(sig['tp'])}</code>\n"
+            f"SL: <code>{px(sig['sl'])}</code>")
+
+
+def enqueue(st: dict, key: str, kind: str, text: str, sig_id=None, ttl=OUTBOX_TTL_MS, extra=None):
+    if key in st["sent_keys"] or any(o["key"] == key for o in st["outbox"]):
+        return
+    st["outbox"].append({"key": key, "kind": kind, "text": text, "sig_id": sig_id, "created": now_ms(),
+                         "ttl": ttl, "attempts": 0, "extra": extra or {}})
+
+
+def find_sig(st: dict, sig_id):
+    for s in st["active"]:
+        if s["id"] == sig_id:
+            return s
+    return None
+
+
+def flush_outbox(st: dict, price_now=None, now=None):
+    now = now or now_ms()
+    keep = []
+    token, chat = tg_creds()
+    for it in st["outbox"]:
+        if it["key"] in st["sent_keys"]:
+            continue
+        sig = find_sig(st, it["sig_id"]) if it["sig_id"] else None
+        if now - it["created"] > it["ttl"]:
+            log.error("Outbox item %s expired undelivered - dropped.", it["key"])
+            if it["kind"] == "signal" and sig is not None and not sig["delivered"]:
+                st["active"].remove(sig)
+            continue
+        if it["kind"] == "signal":
+            if sig is None:
+                continue
+            if it["attempts"] > 0 and not signal_actionable(sig, price_now):
+                log.warning("Undelivered signal %s no longer actionable - cancelled.", sig["id"])
+                st["active"].remove(sig)
+                continue
+        if not token or not chat:
+            it["attempts"] += 1
+            keep.append(it)
+            continue
+        reply = None
+        if it["kind"] in ("status",) and it["sig_id"]:
+            reply = st["msg_ids"].get(it["sig_id"])
+        ok, mid, err = tg_send(it["text"], reply)
+        it["attempts"] += 1
+        if ok:
+            st["sent_keys"][it["key"]] = now
+            stamp = iso(now)
+            if it["kind"] == "signal" and sig is not None:
+                st["msg_ids"][sig["id"]] = mid
+                mark_delivered(st, sig, mid, now)
+                st["telegram"]["last_signal_ok"] = stamp
+            elif it["kind"] == "summary":
+                st["telegram"]["last_summary_ok"] = stamp
+                st["last_summary_date"] = max(st["last_summary_date"], it["extra"].get("date", ""))
+            else:
+                st["telegram"]["last_status_ok"] = stamp
+            log.info("Telegram delivered: %s (message_id=%s)", it["key"], mid)
+        else:
+            st["telegram"]["last_failure"] = f"{iso(now)} {it['key']}: {err}"
+            log.error("Telegram delivery failed for %s: %s (will retry)", it["key"], scrub(err))
+            keep.append(it)
+    st["outbox"] = keep
+
+
+def mark_delivered(st: dict, sig: dict, mid, now: int):
+    sig["delivered"] = True
+    sig["tg_msg_id"] = mid
+    sig["created_ms"] = now
+    sig["first_monitor_t"] = (now // TF_MS["5m"] + 1) * TF_MS["5m"]
+    sig["last_candle_t"] = sig["first_monitor_t"] - TF_MS["5m"]
+    sig["expires_ms"] = now + PROFILES[sig["profile"]]["pending_expiry_min"] * 60_000
+    if sig["mode"] == "MARKET":
+        sig["filled"] = True
+        sig["filled_ms"] = now
+        sig["status"] = "OPEN"
+        st["totals"]["filled"] += 1
+        bump_daily(st, now, "filled")
+    st["totals"]["generated"] += 1
+    bump_daily(st, now, "generated")
+    st["cooldowns"][f"{sig['profile']}:{sig['dir']}"] = now + PROFILES[sig["profile"]]["cooldown_min"] * 60_000
+    st["recent"].append({"k": sig["event_key"], "d": sig["dir"], "e": sig["entry"], "ts": now})
+    log.info("SIGNAL DISPATCHED %s %s %s entry=%s tp=%s sl=%s", sig["id"], sig["dir"], sig["model"],
+             px(sig["entry"]), px(sig["tp"]), px(sig["sl"]))
+
+
+def signal_actionable(sig: dict, price_now) -> bool:
+    if price_now is None:
+        return True
+    d = 1 if sig["dir"] == "BUY" else -1
+    if (price_now - sig["sl"]) * d <= 0:
+        return False
+    if (sig["tp"] - price_now) * d <= 0:
+        return False
+    if sig["mode"] == "LIMIT":
+        return (price_now - sig["entry"]) * d > 0
+    return abs(price_now - sig["entry"]) <= 0.35 * sig["atr_stf"]
+
+
+# =============================================================================
+# 6. ICT / SMC PRIMITIVES
+# =============================================================================
+def atr_series(c: list, n: int = 14) -> list:
+    out = [None] * len(c)
+    if len(c) <= n:
+        return out
+    trs = [max(c[i].h - c[i].l, abs(c[i].h - c[i - 1].c), abs(c[i].l - c[i - 1].c)) for i in range(1, len(c))]
+    a = sum(trs[:n]) / n
+    out[n] = a
+    for k in range(n, len(trs)):
+        a = (a * (n - 1) + trs[k]) / n
+        out[k + 1] = a
+    first = out[n]
+    for i in range(n):
+        out[i] = first
+    return out
+
+
+def _a(atr, i):
+    return atr[i - 1] if i > 0 and atr[i - 1] else atr[i]
+
+
+def find_swings(c: list, n: int) -> list:
+    sw = []
+    for i in range(n, len(c) - n):
+        h, l = c[i].h, c[i].l
+        if all(h > c[j].h for j in range(i - n, i)) and all(h >= c[j].h for j in range(i + 1, i + n + 1)):
+            sw.append(Swing(i, "H", h))
+        if all(l < c[j].l for j in range(i - n, i)) and all(l <= c[j].l for j in range(i + 1, i + n + 1)):
+            sw.append(Swing(i, "L", l))
+    return sw
+
+
+def is_disp(c, atr, j, d, thr=DISP_ATR) -> float:
+    """Displacement strength (body/ATR) if candle j is a displacement candle in direction d, else 0."""
+    x = c[j]
+    rng = x.h - x.l
+    body = (x.c - x.o) if d == 1 else (x.o - x.c)
+    a = _a(atr, j)
+    if rng <= 0 or body <= 0 or not a:
+        return 0.0
+    s = body / a
+    return s if (s >= thr and body / rng >= 0.5) else 0.0
+
+
+def struct_events(c, atr, sw, n, thr=DISP_ATR) -> list:
+    """BOS / MSS detection with candle-close validation on confirmed swings only."""
+    ev, trend, last_h, last_l, p = [], 0, None, None, 0
+    for i in range(len(c)):
+        while p < len(sw) and sw[p].i + n <= i:
+            s = sw[p]
+            p += 1
+            if s.kind == "H":
+                last_h = s
+            else:
+                last_l = s
+        a = _a(atr, i)
+        if not a:
+            continue
+        x = c[i]
+        d = 0
+        if last_h is not None and x.c > last_h.price + 0.05 * a:
+            d, brk, prot = 1, last_h, last_l
+        elif last_l is not None and x.c < last_l.price - 0.05 * a:
+            d, brk, prot = -1, last_l, last_h
+        if d == 0:
+            continue
+        kind = "BOS" if trend == d else "MSS"
+        start = prot.i if prot is not None else brk.i
+        disp_i, strength = None, 0.0
+        for j in range(start, i + 1):
+            s_ = is_disp(c, atr, j, d, thr)
+            if s_ > 0:
+                strength = max(strength, s_)
+                if disp_i is None:
+                    disp_i = j
+        ev.append({"i": i, "dir": d, "kind": kind, "level": brk.price, "sw_i": brk.i, "prot": prot,
+                   "trend_before": trend, "disp_i": disp_i, "disp": strength})
+        trend = d
+        if d == 1:
+            last_h = None
+        else:
+            last_l = None
+    return ev
+
+
+def lifecycle(c: list, z: dict, start: int, tf: str):
+    """Mitigation / invalidation tracking for any zone (dir 1 = demand, -1 = supply)."""
+    d, lo, hi, ce = z["dir"], z["lo"], z["hi"], z["ce"]
+    touch = cei = inv = None
+    for j in range(start, len(c)):
+        x = c[j]
+        if d == 1:
+            if touch is None and x.l <= hi:
+                touch = j
+            if cei is None and x.l <= ce:
+                cei = j
+            if x.c < lo:
+                inv = j
+                break
+        else:
+            if touch is None and x.h >= lo:
+                touch = j
+            if cei is None and x.h >= ce:
+                cei = j
+            if x.c > hi:
+                inv = j
+                break
+    z["touch_i"], z["ce_i"], z["inv_i"] = touch, cei, inv
+    z["ce_ms"] = c[cei].t if cei is not None else None
+    z["inv_ms"] = c[inv].t if inv is not None else None
+    z["tf_ms"] = TF_MS[tf]
+    z["tf"] = tf
+
+
+def build_fvgs(c, atr, tf):
+    fvgs, ifvgs = [], []
+    for i in range(2, len(c)):
+        a0, b, d0 = c[i - 2], c[i - 1], c[i]
+        a = _a(atr, i - 1)
+        if not a:
+            continue
+        if d0.l > a0.h and (d0.l - a0.h) >= 0.15 * a and b.c > b.o:
+            dr, lo, hi = 1, a0.h, d0.l
+        elif d0.h < a0.l and (a0.l - d0.h) >= 0.15 * a and b.c < b.o:
+            dr, lo, hi = -1, d0.h, a0.l
+        else:
+            continue
+        z = {"kind": "FVG", "dir": dr, "lo": lo, "hi": hi, "ce": (lo + hi) / 2, "i": i, "mid_i": i - 1,
+             "disp": abs(b.c - b.o) / a, "size": hi - lo}
+        lifecycle(c, z, i + 1, tf)
+        fvgs.append(z)
+        if z["inv_i"] is not None and is_disp(c, atr, z["inv_i"], -dr):   # inversion FVG
+            iz = {"kind": "IFVG", "dir": -dr, "lo": lo, "hi": hi, "ce": z["ce"], "i": z["inv_i"],
+                  "mid_i": z["inv_i"], "disp": 0.0, "size": hi - lo}
+            lifecycle(c, iz, z["inv_i"] + 1, tf)
+            ifvgs.append(iz)
+    return fvgs, ifvgs
+
+
+def build_obs(c, atr, events, swings, tf):
+    obs = []
+    for e in events:
+        p, dsp = e["prot"], e["disp_i"]
+        if p is None or dsp is None:
+            continue
+        d = e["dir"]
+        k = None
+        for x in range(dsp - 1, max(p.i - 1, dsp - 7), -1):
+            if (d == 1 and c[x].c < c[x].o) or (d == -1 and c[x].c > c[x].o):
+                k = x
+                break
+        if k is None:
+            continue
+        prev = [s for s in swings if s.kind == p.kind and s.i < p.i]
+        swept = True if not prev else ((p.price < prev[-1].price) if d == 1 else (p.price > prev[-1].price))
+        z = {"kind": "OB" if swept else "MB", "dir": d, "lo": c[k].l, "hi": c[k].h,
+             "ce": (c[k].o + c[k].c) / 2, "k": k, "i": e["i"], "d": dsp, "ev": e}
+        lifecycle(c, z, dsp + 1, tf)
+        obs.append(z)
+    return obs
+
+
+def build_breakers(c, atr, obs, events, tf):
+    out = []
+    for ob in obs:
+        inv = ob["inv_i"]
+        if inv is None or not is_disp(c, atr, inv, -ob["dir"]):
+            continue
+        z = {"kind": "BB", "dir": -ob["dir"], "lo": ob["lo"], "hi": ob["hi"], "ce": ob["ce"],
+             "flip_i": inv, "i": inv, "src": ob["kind"]}
+        lifecycle(c, z, inv + 1, tf)
+        z["flip_ev"] = next((e for e in events if e["dir"] == z["dir"] and inv - 1 <= e["i"] <= inv + 5), None)
+        out.append(z)
+    return out
+
+
+def analyze(c: list, tf: str):
+    if len(c) < 60:
+        return None
+    atr = atr_series(c)
+    if not atr[-1] or atr[-1] <= 0:
+        return None
+    sw_i, sw_x = find_swings(c, N_INT), find_swings(c, N_EXT)
+    ev_i = struct_events(c, atr, sw_i, N_INT)
+    ev_x = struct_events(c, atr, sw_x, N_EXT)
+    fvgs, ifvgs = build_fvgs(c, atr, tf)
+    obs = build_obs(c, atr, ev_i, sw_i, tf)
+    bbs = build_breakers(c, atr, obs, ev_i, tf)
+    return {"tf": tf, "c": c, "atr": atr, "a": atr[-1], "sw_i": sw_i, "sw_x": sw_x, "ev_i": ev_i, "ev_x": ev_x,
+            "fvgs": fvgs, "ifvgs": ifvgs, "obs": obs, "bbs": bbs}
+
+
+# =============================================================================
+# 7. SESSIONS (timezone aware, New York DST handled automatically)
+# =============================================================================
+SB_WINDOWS = ((3, 4, "LONDON_SB"), (10, 11, "NY_AM_SB"), (14, 15, "NY_PM_SB"))
+
+
+def flags_at(ms: int) -> dict:
+    dt = ny_dt(ms)
+    h = dt.hour + dt.minute / 60
+    f = {"h": h, "asian": h >= 20, "london": 2 <= h < 11, "ny": 7 <= h < 16, "lkz": 2 <= h < 5,
+         "nkz": 7 <= h < 10, "overlap": 7 <= h < 11, "sb": None, "sb_end": None}
+    for a, b, nm in SB_WINDOWS:
+        if a <= h < b:
+            f["sb"] = nm
+            f["sb_end"] = int(dt.replace(hour=b, minute=0, second=0, microsecond=0).timestamp() * 1000)
+    f["kz"] = f["lkz"] or f["nkz"]
+    f["label"] = ("London Kill Zone" if f["lkz"] else "NY Kill Zone" if f["nkz"] else
+                  "London/NY Overlap" if f["overlap"] else "London" if f["london"] else
+                  "New York" if f["ny"] else "Asian" if f["asian"] else "Off-hours")
+    return f
+
+
+def window_range(c: list, tf: str, now: int, sh: float, eh: float):
+    """High/low of the most recent *completed* NY-time window [sh, eh] (hours, eh may be 24)."""
+    today = ny_dt(now).date()
+    tfm = TF_MS[tf]
+    for back in range(0, 5):
+        d = today - timedelta(days=back)
+        st, en = ny_midnight_ms(d, sh), ny_midnight_ms(d, eh)
+        if en > now:
+            continue
+        sub = [x for x in c if x.t >= st and x.t + tfm <= en]
+        if len(sub) >= 3:
+            return max(x.h for x in sub), min(x.l for x in sub), en
+    return None
+
+
+def day_week_levels(h1: list, now: int):
+    today = ny_dt(now).date()
+    days, weeks = {}, {}
+    for x in h1:
+        d = ny_dt(x.t).date()
+        w = d - timedelta(days=d.weekday())
+        for store, key in ((days, d), (weeks, w)):
+            r = store.setdefault(key, [x.h, x.l, 0])
+            r[0], r[1], r[2] = max(r[0], x.h), min(r[1], x.l), r[2] + 1
+    out = {}
+    prev_days = [d for d in days if d < today and days[d][2] >= 6]
+    if prev_days:
+        d = max(prev_days)
+        out["PD"] = (days[d][0], days[d][1], ny_midnight_ms(d + timedelta(days=1)))
+    cur_w = today - timedelta(days=today.weekday())
+    prev_w = [w for w in weeks if w < cur_w and weeks[w][2] >= 24]
+    if prev_w:
+        w = max(prev_w)
+        out["PW"] = (weeks[w][0], weeks[w][1], ny_midnight_ms(w + timedelta(days=7)))
+    return out
+
+
+# =============================================================================
+# 8. CONTEXT: LIQUIDITY MAP, BIAS, REGIME
+# =============================================================================
+def first_pierce(layers: list, ts: int, price: float, side: str):
+    """Timestamp of the first candle (finest data available) that traded through a level."""
+    for idx, (cl, tfm) in enumerate(layers):
+        limit = layers[idx + 1][0][0].t if idx + 1 < len(layers) and layers[idx + 1][0] else None
+        for x in cl:
+            if x.t < ts:
+                continue
+            if limit is not None and x.t + tfm > limit:
+                break
+            if (side == "BSL" and x.h > price) or (side == "SSL" and x.l < price):
+                return x.t
+    return None
+
+
+def build_levels(ctx: dict, D: dict, now: int) -> list:
+    lv = []
+    stf, htf, ttf = ctx["stf"], ctx["htf"], ctx["ttf"]
+
+    def add(price, side, kind, scope, ts, pri):
+        lv.append({"price": price, "side": side, "kind": kind, "scope": scope, "ts": ts, "pri": pri})
+
+    h1 = D.get("1h")
+    if h1:
+        dw = day_week_levels(h1["c"], now)
+        if "PD" in dw:
+            add(dw["PD"][0], "BSL", "PDH", "external", dw["PD"][2], 5)
+            add(dw["PD"][1], "SSL", "PDL", "external", dw["PD"][2], 5)
+        if "PW" in dw:
+            add(dw["PW"][0], "BSL", "PWH", "external", dw["PW"][2], 6)
+            add(dw["PW"][1], "SSL", "PWL", "external", dw["PW"][2], 6)
+    m15 = D.get("15m")
+    if m15:
+        for tag, sh, eh in (("ASIA", 20 - 24, 0), ("LON", 2, 11), ("NY", 7, 16)):
+            r = window_range(m15["c"], "15m", now, sh, eh)
+            if r:
+                add(r[0], "BSL", f"{tag}_H", "external", r[2], 4)
+                add(r[1], "SSL", f"{tag}_L", "external", r[2], 4)
+    for A, scope_ext in ((htf, True), (stf, True)):
+        for s in A["sw_x"][-24:]:
+            add(s.price, "BSL" if s.kind == "H" else "SSL", "XSW", "external", A["c"][s.i].t + TF_MS[A["tf"]], 3)
+    for A in (stf, ttf):
+        for s in A["sw_i"][-30:]:
+            add(s.price, "BSL" if s.kind == "H" else "SSL", "ISW", "internal", A["c"][s.i].t + TF_MS[A["tf"]], 1)
+    tol = 0.12 * stf["a"]
+    for kind, side, sel in (("EQH", "BSL", "H"), ("EQL", "SSL", "L")):
+        pts = [s for s in stf["sw_x"][-40:] if s.kind == sel]
+        for i, s in enumerate(pts):
+            grp = [q for q in pts[i:] if abs(q.price - s.price) <= tol]
+            if len(grp) >= 2:
+                price = max(q.price for q in grp) if sel == "H" else min(q.price for q in grp)
+                add(price, side, kind, "external", stf["c"][grp[-1].i].t + TF_MS[stf["tf"]], 4)
+    layers = [(D[k]["c"], TF_MS[k]) for k in ("1h", "15m", "5m") if D.get(k)]
+    for l in lv:
+        l["fp"] = first_pierce(layers, l["ts"], l["price"], l["side"])
+    lv.sort(key=lambda l: -l["pri"])
+    out = []
+    for l in lv:
+        if not any(o["side"] == l["side"] and abs(o["price"] - l["price"]) <= 0.08 * stf["a"] for o in out):
+            out.append(l)
+    return out
+
+
+def htf_bias(A: dict) -> dict:
+    ev = A["ev_x"]
+    if not ev:
+        return {"dir": 0, "strong": False, "kind": None}
+    d = ev[-1]["dir"]
+    consec = 0
+    for e in reversed(ev):
+        if e["dir"] != d:
+            break
+        consec += 1
+    hs = [s for s in A["sw_x"] if s.kind == "H"][-2:]
+    ls = [s for s in A["sw_x"] if s.kind == "L"][-2:]
+    if len(hs) == 2 and len(ls) == 2:
+        if d == 1 and hs[1].price < hs[0].price and ls[1].price < ls[0].price:
+            d = 0
+        if d == -1 and hs[1].price > hs[0].price and ls[1].price > ls[0].price:
+            d = 0
+    return {"dir": d, "strong": d != 0 and consec >= 2 and ev[-1]["kind"] == "BOS", "kind": ev[-1]["kind"]}
+
+
+def htf_position(A: dict, price: float):
+    h = [s for s in A["sw_x"] if s.kind == "H"]
+    l = [s for s in A["sw_x"] if s.kind == "L"]
+    if not h or not l or h[-1].price <= l[-1].price:
+        return None
+    return (price - l[-1].price) / (h[-1].price - l[-1].price)
+
+
+def regime_of(D: dict) -> str:
+    h1 = D.get("1h")
+    if not h1:
+        return "UNKNOWN"
+    ats = [x for x in h1["atr"][-100:] if x]
+    if ats and h1["a"] / (sum(ats) / len(ats)) > 1.5:
+        return "VOLATILE"
+    ev = h1["ev_x"]
+    if len(ev) >= 2 and ev[-1]["dir"] == ev[-2]["dir"] and ev[-1]["kind"] == "BOS":
+        return "TRENDING"
+    return "RANGING"
+
+
+def build_ctx(pname: str, D: dict, prices: dict, now: int, regime: str):
+    cfg = PROFILES[pname]
+    htf, stf, ttf = D.get(cfg["htf"]), D.get(cfg["stf"]), D.get(cfg["ttf"])
+    if not (htf and stf and ttf):
+        return None
+    ctx = {"profile": pname, "cfg": cfg, "htf": htf, "stf": stf, "ttf": ttf, "price": prices["price"],
+           "spread": prices.get("spread"), "now": now, "flags": flags_at(now), "regime": regime,
+           "rej": Counter(), "D": D}
+    ctx["bias"] = htf_bias(htf)
+    ctx["htf_pos"] = htf_position(htf, prices["price"])
+    ctx["levels"] = build_levels(ctx, D, now)
+    m15 = D.get("15m")
+    ctx["daily_open"] = None
+    if m15:
+        t0 = ny_midnight_ms(ny_dt(now).date())
+        op = [x for x in m15["c"] if x.t >= t0]
+        if op:
+            ctx["daily_open"] = op[0].o
+    return ctx
+
+
+def rej(ctx, msg):
+    ctx["rej"][msg] += 1
+    return None
+
+
+# =============================================================================
+# 9. SWEEPS, ENTRY LOGIC, TP SELECTION, SCORING
+# =============================================================================
+def find_sweeps(c, atr, levels, d, start, max_reclaim=2):
+    """Liquidity raid + close back beyond the level (acceptance beyond the level is NOT a sweep)."""
+    side = "SSL" if d == 1 else "BSL"
+    out, n = [], len(c)
+    for lv in levels:
+        if lv["side"] != side:
+            continue
+        L = lv["price"]
+        for j in range(start, n):
+            x = c[j]
+            if x.t < lv["ts"]:
+                continue
+            if lv["fp"] is not None and lv["fp"] < x.t:
+                continue
+            a = _a(atr, j)
+            pierce = (L - x.l) if d == 1 else (x.h - L)
+            if pierce < 0.03 * a:
+                continue
+            r = next((k for k in range(j, min(j + max_reclaim, n - 1) + 1)
+                      if (c[k].c > L if d == 1 else c[k].c < L)), None)
+            if r is None:
+                continue
+            ext = min(c[k].l for k in range(j, r + 1)) if d == 1 else max(c[k].h for k in range(j, r + 1))
+            rng = (x.h - x.l) or 1e-9
+            wick = ((min(x.o, x.c) - x.l) if d == 1 else (x.h - max(x.o, x.c))) / rng
+            out.append({"dir": d, "j": j, "r": r, "level": L, "kind": lv["kind"], "scope": lv["scope"],
+                        "extreme": ext, "wick": max(0.0, wick), "ts": x.t})
+            break
+    return out
+
+
+def htf_rule(ctx, d, sw):
+    b, pos = ctx["bias"], ctx["htf_pos"]
+    if b["dir"] == d:
+        return True, 15, "HTF aligned"
+    if b["dir"] == 0:
+        return True, 7, "HTF neutral"
+    if b["strong"]:
+        return False, 0, "strong HTF structure opposes"
+    ext = sw is not None and sw["scope"] == "external"
+    extreme = pos is not None and ((d == 1 and pos <= 0.30) or (d == -1 and pos >= 0.70))
+    if ext and extreme:
+        return True, 3, "counter-HTF reversal from HTF extreme after external sweep"
+    return False, 0, "HTF opposes (no external sweep from HTF extreme)"
+
+
+def ote_band(dealing, d):
+    lo, hi = dealing
+    R = hi - lo
+    return (hi - 0.79 * R, hi - 0.62 * R) if d == 1 else (lo + 0.62 * R, lo + 0.79 * R)
+
+
+def ttf_confirm(ctx, zone, d, since_ms):
+    A = ctx["ttf"]
+    c, n = A["c"], len(A["c"])
+    for e in A["ev_i"]:
+        if e["dir"] == d and e["i"] >= n - 4 and c[e["i"]].t >= since_ms and e["disp_i"] is not None:
+            return True, f"TTF {e['kind']} confirmation"
+    x = c[-1]
+    rng = (x.h - x.l) or 1e-9
+    if d == 1 and x.c > x.o and x.l <= zone["hi"] and x.c >= zone["ce"] and (min(x.o, x.c) - x.l) / rng >= 0.35:
+        return True, "TTF bullish rejection from zone"
+    if d == -1 and x.c < x.o and x.h >= zone["lo"] and x.c <= zone["ce"] and (x.h - max(x.o, x.c)) / rng >= 0.35:
+        return True, "TTF bearish rejection from zone"
+    return False, "awaiting trigger"
+
+
+def entry_state(ctx, zone, d, entry):
+    mid, a_t = ctx["price"], ctx["ttf"]["a"]
+    if zone.get("inv_ms"):
+        return None, "zone invalidated"
+    if (d == 1 and mid < zone["lo"] - 0.1 * a_t) or (d == -1 and mid > zone["hi"] + 0.1 * a_t):
+        return None, "price already beyond zone"
+    ce_ms = zone.get("ce_ms")
+    tfm = zone.get("tf_ms", TF_MS[ctx["stf"]["tf"]])
+    recent = ce_ms is not None and ce_ms >= ctx["now"] - 3 * tfm
+    if ce_ms is not None and not recent:
+        return None, "zone already mitigated"
+    behind = (mid - entry) * d > 0.1 * a_t
+    if behind and not recent:
+        return "LIMIT", entry
+    ok, why = ttf_confirm(ctx, zone, d, ce_ms or ctx["now"] - 6 * TF_MS[ctx["ttf"]["tf"]])
+    if not ok:
+        return None, "in zone - " + why
+    inside = (zone["lo"] - 0.1 * a_t <= mid <= zone["hi"] + 0.5 * a_t) if d == 1 else \
+             (zone["lo"] - 0.5 * a_t <= mid <= zone["hi"] + 0.1 * a_t)
+    if not inside:
+        return None, "price left zone"
+    return "MARKET", mid
+
+
+def pick_tp(ctx, d, entry, risk, extra=()):
+    a, cfg = ctx["stf"]["a"], ctx["cfg"]
+    buf = 0.1 * ctx["ttf"]["a"] + (ctx["spread"] or 0) / 2
+    cands = []
+    for lv in list(ctx["levels"]) + list(extra):
+        if lv.get("fp") is not None:
+            continue
+        p = lv["price"]
+        if d == 1 and lv["side"] == "BSL" and p > entry:
+            tp = p - buf
+        elif d == -1 and lv["side"] == "SSL" and p < entry:
+            tp = p + buf
+        else:
+            continue
+        reward = (tp - entry) * d
+        if 0 < reward <= cfg["max_tp_atr"] * a:
+            cands.append((reward, tp, lv))
+    cands.sort(key=lambda t: t[0])
+    for pref in (PREF_RR, MIN_RR):
+        for reward, tp, lv in cands:
+            if reward / risk >= pref:
+                return tp, lv, reward / risk
+    return None
+
+
+def refine_with_ttf(ctx, zone, d, entry):
+    """Use a lower-timeframe FVG sitting inside the setup zone for a tighter execution price."""
+    A = ctx["ttf"]
+    if A["tf"] == zone.get("tf"):
+        return entry, None
+    best = None
+    for z in A["fvgs"]:
+        if z["dir"] != d or z["inv_i"] is not None or z["ce_i"] is not None:
+            continue
+        if z["lo"] >= zone["lo"] - 1e-9 and z["hi"] <= zone["hi"] + 1e-9 and A["c"][z["i"]].t >= ctx["now"] - 18 * TF_MS[A["tf"]]:
+            if best is None or abs(z["ce"] - entry) < abs(best["ce"] - entry):
+                best = z
+    if best and (ctx["price"] - best["ce"]) * d > 0.1 * A["a"]:
+        return best["ce"], f"entry refined to {A['tf']} FVG"
+    return entry, None
+
+
+def grade_of(score: float) -> str:
+    return "A+" if score >= 88 else "A" if score >= 80 else "B" if score >= 70 else "C"
+
+
+def required_score(state_adapt: dict, pname: str, model: str, regime: str) -> float:
+    off = state_adapt.get("offsets", {})
+    extra = off.get(f"profile:{pname}", 0) + off.get(f"model:{model}", 0) + off.get(f"regime:{regime}", 0)
+    return BASE_MIN_SCORE + min(12, max(0, extra))
+
+
+def assemble(ctx, model, d, zone, anchor, dealing, parts, key, notes, extra=(), tf_zone_vol=False):
+    cfg, a_s, a_t = ctx["cfg"], ctx["stf"]["a"], ctx["ttf"]["a"]
+    mid, sp = ctx["price"], ctx["spread"] or 0.0
+    lo, hi = dealing
+    if hi - lo <= 0:
+        return rej(ctx, "invalid dealing range")
+    eq = (lo + hi) / 2
+    entry = zone.get("entry", zone["ce"])
+    if d == 1 and entry > eq:
+        if zone["lo"] > eq:
+            return rej(ctx, "entry in premium (buy)")
+        entry = (zone["lo"] + min(zone["hi"], eq)) / 2
+    if d == -1 and entry < eq:
+        if zone["hi"] < eq:
+            return rej(ctx, "entry in discount (sell)")
+        entry = (zone["hi"] + max(zone["lo"], eq)) / 2
+    note_ref = None
+    if "entry" not in zone:
+        entry, note_ref = refine_with_ttf(ctx, zone, d, entry)
+        if note_ref:
+            notes = notes + [note_ref]
+    mode, val = entry_state(ctx, zone, d, entry)
+    if mode is None:
+        return rej(ctx, val)
+    entry = val
+    if (d == 1 and entry > eq + 1e-9) or (d == -1 and entry < eq - 1e-9):
+        return rej(ctx, "execution price outside discount/premium")
+    if mode == "LIMIT":
+        dist = (mid - entry) * d
+        if dist < 0.1 * a_t:
+            return rej(ctx, "limit entry too close to market")
+        if dist > cfg["max_entry_dist_atr"] * a_s:
+            return rej(ctx, "entry too far from price")
+    buf = 0.2 * a_s + sp
+    base = min(anchor, zone["lo"]) if d == 1 else max(anchor, zone["hi"])
+    sl = base - buf * d
+    min_r = cfg["min_risk_atr"] * a_s
+    if abs(entry - sl) < min_r:
+        sl = entry - min_r * d
+    risk = abs(entry - sl)
+    if risk > cfg["max_risk_atr"] * a_s:
+        return rej(ctx, "structural stop too wide")
+    t = pick_tp(ctx, d, entry, risk, extra)
+    if t is None:
+        return rej(ctx, "no opposing-liquidity target with RR >= min")
+    tp, tlv, _ = t
+    entry, sl, tp = round(entry, 2), round(sl, 2), round(tp, 2)
+    risk = abs(entry - sl)
+    if risk <= 0 or (tp - entry) * d <= 0 or (entry - sl) * d <= 0:
+        return rej(ctx, "directional validation failed")
+    rr = abs(tp - entry) / risk
+    if rr < MIN_RR:
+        return rej(ctx, "RR below minimum after rounding")
+    # ---- scoring (transparent) ----
+    p = dict(parts)
+    zk = {"FVG": 5, "OB": 6, "MB": 5, "BB": 7, "IFVG": 5, "UNICORN": 10, "RB": 3, "OTE": 4}.get(zone["kind"], 4)
+    zs = zone["hi"] - zone["lo"]
+    p["zone"] = zk + (3 if 0.2 * a_s <= zs <= 2.5 * a_s else 0) + (2 if zone.get("ce_ms") is None else 0)
+    for A in (ctx["stf"], ctx["htf"]):
+        if any(z["dir"] == d and z["inv_i"] is None and z["ce_i"] is None and z["lo"] <= zone["hi"] and z["hi"] >= zone["lo"]
+               for z in A["fvgs"] + A["obs"]
+               if not (z["lo"] == zone["lo"] and z["hi"] == zone["hi"] and z["dir"] == zone["dir"])):
+            p["zone"] += 3 if A is ctx["stf"] else 2
+            break
+    pos = ((entry - lo) / (hi - lo)) if d == 1 else ((hi - entry) / (hi - lo))
+    p["pd"] = 4 + (2 if pos <= 0.38 else 0)
+    ob_lo, ob_hi = ote_band(dealing, d)
+    if ob_lo <= entry <= ob_hi:
+        p["ote"] = 6
+    elif zone["lo"] <= ob_hi and zone["hi"] >= ob_lo:
+        p["ote"] = 3
+    f = flags_at(ctx["now"])
+    p["session"] = (6 if f["kz"] else 0) + (3 if f["sb"] else 0) + (2 if f["overlap"] else 0) - (3 if f["asian"] else 0)
+    p["rr"] = (5 if rr >= 2 else 2) + (3 if rr >= 3 else 0)
+    p["data"] = (2 if (ctx["spread"] is None or ctx["spread"] <= 0.12 * a_s) else 0) + (2 if tf_zone_vol else 0)
+    score = min(100.0, float(sum(p.values())))
+    return {"model": model, "profile": ctx["profile"], "dir": "BUY" if d == 1 else "SELL", "d": d,
+            "entry": entry, "sl": sl, "tp": tp, "rr": round(rr, 2), "risk": round(risk, 2), "mode": mode,
+            "zone_kind": zone["kind"], "zone": [round(zone["lo"], 2), round(zone["hi"], 2)],
+            "score": score, "grade": grade_of(score), "parts": p, "notes": notes, "event_key": key,
+            "target": f"{tlv['kind']}@{px(tlv['price'])}", "regime": ctx["regime"], "session": f["label"],
+            "atr_stf": round(a_s, 3)}
+
+
+def vol_support(A, idx) -> bool:
+    c = A["c"]
+    if idx is None or idx < 21 or idx >= len(c):
+        return False
+    avg = sum(x.v for x in c[idx - 20:idx]) / 20
+    return avg > 0 and c[idx].v >= avg
+
+
+def event_key(d, level, ts):
+    return f"{'B' if d == 1 else 'S'}:{round(level)}:{ts // (6 * 3600_000)}"
+
+
+# =============================================================================
+# 10. TRADE MODELS
+# =============================================================================
+def gather_zones(ctx, A, spec, d, sw, ev):
+    zones = []
+    kinds = spec["zones"]
+    c, n = A["c"], len(A["c"])
+    if "FVG" in kinds or "UNICORN" in kinds:
+        for z in A["fvgs"]:
+            if z["dir"] == d and z["mid_i"] >= sw["j"] and z["i"] <= ev["i"] + 2 and z["inv_i"] is None:
+                if "FVG" in kinds:
+                    zones.append(dict(z))
+    if "OB" in kinds:
+        for z in A["obs"]:
+            if z["dir"] == d and z["ev"] is ev and z["inv_i"] is None:
+                zones.append(dict(z))
+    if "BB" in kinds or "UNICORN" in kinds:
+        for b in A["bbs"]:
+            if b["dir"] != d or b["inv_i"] is not None or b["flip_i"] < sw["j"] or b["flip_ev"] is None:
+                continue
+            if "BB" in kinds:
+                zones.append(dict(b))
+            if "UNICORN" in kinds:
+                for f in A["fvgs"]:
+                    if f["dir"] == d and f["inv_i"] is None and f["i"] >= sw["j"] and f["lo"] < b["hi"] and f["hi"] > b["lo"]:
+                        lo_, hi_ = max(f["lo"], b["lo"]), min(f["hi"], b["hi"])
+                        if hi_ - lo_ > 0.05 * A["a"]:
+                            u = {"kind": "UNICORN", "dir": d, "lo": lo_, "hi": hi_, "ce": (lo_ + hi_) / 2, "i": f["i"],
+                                 "ce_ms": None, "inv_ms": None, "tf_ms": b["tf_ms"], "tf": b["tf"]}
+                            tail = c[max(f["i"], b["i"]) + 1:]
+                            for x in tail:
+                                if (d == 1 and x.l <= u["ce"]) or (d == -1 and x.h >= u["ce"]):
+                                    u["ce_ms"] = x.t
+                                    break
+                            zones.append(u)
+    if "RB" in kinds and sw["wick"] >= 0.5:
+        x = c[sw["j"]]
+        if d == 1:
+            lo_, hi_ = x.l, min(x.o, x.c)
+        else:
+            lo_, hi_ = max(x.o, x.c), x.h
+        if hi_ - lo_ > 0.1 * A["a"]:
+            z = {"kind": "RB", "dir": d, "lo": lo_, "hi": hi_, "ce": (lo_ + hi_) / 2, "i": sw["j"]}
+            lifecycle(c, z, sw["j"] + 1, A["tf"])
+            zones.append(z)
+    return zones
+
+
+def core_reversal(ctx, spec, d):
+    cfg = ctx["cfg"]
+    A = ctx[spec.get("tf", "stf")]
+    c, n, atr = A["c"], len(A["c"]), A["atr"]
+    lb, age, mw = spec.get("lb", cfg["sweep_lb"]), spec.get("age", cfg["setup_age"]), spec.get("mss_window", cfg["mss_window"])
+    if spec.get("sweeper"):
+        sweeps = spec["sweeper"](ctx, A, d)
+    else:
+        lv = [l for l in ctx["levels"] if spec["level_ok"](l)]
+        sweeps = find_sweeps(c, atr, lv, d, max(1, n - lb), spec.get("reclaim", 2))
+    if not sweeps:
+        return rej(ctx, "no confirmed liquidity sweep")
+    all_sweeps = find_sweeps(c, atr, [l for l in ctx["levels"] if l["scope"] == "internal"], d, max(1, n - lb))
+    best = None
+    for sw in sorted(sweeps, key=lambda s: -s["j"])[:4]:
+        ev = next((e for e in A["ev_i"] if e["dir"] == d and sw["r"] <= e["i"] <= sw["j"] + mw
+                   and e["disp_i"] is not None and e["disp_i"] >= sw["j"]), None)
+        if ev is None:
+            rej(ctx, "no displacement + structure break after sweep")
+            continue
+        if n - 1 - ev["i"] > age:
+            rej(ctx, "setup stale")
+            continue
+        ok, hp, hn = htf_rule(ctx, d, sw)
+        if not ok:
+            rej(ctx, hn)
+            continue
+        if d == 1:
+            dealing = (sw["extreme"], max(x.h for x in c[sw["j"]:]))
+        else:
+            dealing = (min(x.l for x in c[sw["j"]:]), sw["extreme"])
+        if dealing[1] - dealing[0] < 1.2 * A["a"]:
+            rej(ctx, "dealing range too small")
+            continue
+        notes = [hn, f"{sw['kind']} {sw['scope']} sweep @ {px(sw['level'])}", f"{ev['kind']} with displacement {ev['disp']:.1f}xATR"]
+        parts = {"htf": hp,
+                 "sweep": (12 if sw["scope"] == "external" else 6 if sw["scope"] == "internal" else 8) + min(4, round(4 * sw["wick"])),
+                 "struct": (10 if ev["kind"] == "MSS" else 7) + min(8, round(4 * ev["disp"]))}
+        if any(s2["scope"] == "internal" and 0 < sw["j"] - s2["j"] <= 8 for s2 in all_sweeps):
+            parts["induce"] = 3
+            notes.append("inducement taken")
+        extra = []
+        gate = spec.get("gate")
+        gate_info = {}
+        for z in gather_zones(ctx, A, spec, d, sw, ev):
+            zz = z
+            if gate:
+                ok2, why, bonus, zo, ex = gate(ctx, d, sw, ev, z, dealing)
+                if not ok2:
+                    rej(ctx, why)
+                    continue
+                if zo:
+                    zz = zo
+                parts_z = dict(parts, gate=bonus)
+                extra = ex
+            else:
+                parts_z = parts
+            cand = assemble(ctx, spec["name"], d, zz, sw["extreme"], dealing, parts_z,
+                            event_key(d, sw["level"], sw["ts"]), notes + [f"zone {zz['kind']}"], extra,
+                            vol_support(A, ev["disp_i"]))
+            if cand and (best is None or (cand["score"], cand["rr"]) > (best["score"], best["rr"])):
+                best = cand
+    return best
+
+
+# ---- model gates / sweepers -------------------------------------------------
+def gate_sb(ctx, d, sw, ev, z, dealing):
+    if z["kind"] != "FVG":
+        return False, "SB needs FVG", 0, None, []
+    A = ctx["ttf"]
+    f = flags_at(A["c"][z["i"]].t + TF_MS[A["tf"]])
+    if not f["sb"]:
+        return False, "FVG not formed inside a Silver Bullet window", 0, None, []
+    if ctx["now"] > f["sb_end"] + 20 * 60_000:
+        return False, "Silver Bullet window elapsed", 0, None, []
+    return True, "", 5, None, []
+
+
+def gate_2022(ctx, d, sw, ev, z, dealing):
+    A = ctx["stf"]
+    f = flags_at(A["c"][ev["i"]].t)
+    if not f["kz"]:
+        return False, "ICT2022: MSS outside kill zone", 0, None, []
+    if sw["scope"] != "external":
+        return False, "ICT2022 needs external liquidity raid", 0, None, []
+    b_lo, b_hi = ote_band(dealing, d)
+    lo_, hi_ = max(z["lo"], b_lo), min(z["hi"], b_hi)
+    if hi_ <= lo_:
+        return False, "ICT2022: zone outside OTE band", 0, None, []
+    lvl = dealing[1] - 0.705 * (dealing[1] - dealing[0]) if d == 1 else dealing[0] + 0.705 * (dealing[1] - dealing[0])
+    ent = min(max(lvl, lo_), hi_)
+    zz = dict(z)
+    zz["entry"] = ent
+    return True, "", 6, zz, []
+
+
+def gate_judas(ctx, d, sw, ev, z, dealing):
+    h = flags_at(sw["ts"])["h"]
+    asia = sw["kind"].startswith("ASIA") and 0 <= h < 8
+    lon = sw["kind"].startswith("LON") and 7 <= h < 12
+    if not (asia or lon):
+        return False, "Judas: sweep outside session-open window", 0, None, []
+    if ctx["bias"]["dir"] == -d:
+        return False, "Judas against HTF bias", 0, None, []
+    return True, "", 4, None, []
+
+
+def gate_po3(ctx, d, sw, ev, z, dealing):
+    if ctx["bias"]["dir"] != d:
+        return False, "PO3 needs HTF alignment", 0, None, []
+    h = flags_at(sw["ts"])["h"]
+    if not (0 <= h < 12):
+        return False, "PO3 manipulation outside London/NY open", 0, None, []
+    op, hh = ctx["daily_open"], ctx["D"].get("1h")
+    asia_h = next((l for l in ctx["levels"] if l["kind"] == "ASIA_H"), None)
+    asia_l = next((l for l in ctx["levels"] if l["kind"] == "ASIA_L"), None)
+    if not (op and hh and asia_h and asia_l):
+        return False, "PO3 data missing", 0, None, []
+    if asia_h["price"] - asia_l["price"] > 1.5 * hh["a"]:
+        return False, "PO3: Asian accumulation range not tight", 0, None, []
+    ent = z.get("entry", z["ce"])
+    if (d == 1 and ent >= op) or (d == -1 and ent <= op):
+        return False, "PO3: entry not beyond daily open", 0, None, []
+    return True, "", 5, None, []
+
+
+def gate_mm(ctx, d, sw, ev, z, dealing):
+    A = ctx["stf"]
+    pos = ctx["htf_pos"]
+    if pos is None or (d == 1 and pos > 0.5) or (d == -1 and pos < 0.5):
+        return False, "MM model: not at HTF discount/premium", 0, None, []
+    if sw["scope"] != "external":
+        return False, "MM model needs external liquidity raid", 0, None, []
+    pre = [s for s in A["sw_x"] if s.i < sw["j"]]
+    hs, ls = [s for s in pre if s.kind == "H"][-3:], [s for s in pre if s.kind == "L"][-3:]
+    if len(hs) < 3 or len(ls) < 3:
+        return False, "MM model: no prior price program", 0, None, []
+    if d == 1:
+        ok = hs[0].price > hs[1].price > hs[2].price and ls[0].price > ls[1].price > ls[2].price
+        origin = {"price": hs[0].price, "side": "BSL", "kind": "MM_ORIGIN", "scope": "external"}
+    else:
+        ok = hs[0].price < hs[1].price < hs[2].price and ls[0].price < ls[1].price < ls[2].price
+        origin = {"price": ls[0].price, "side": "SSL", "kind": "MM_ORIGIN", "scope": "external"}
+    if not ok:
+        return False, "MM model: no 3-leg sell/buy program", 0, None, []
+    return True, "", 6, None, [origin]
+
+
+def sweeper_turtle(ctx, A, d):
+    c, n, atr = A["c"], len(A["c"]), A["atr"]
+    out = []
+    for j in range(max(25, n - ctx["cfg"]["sweep_lb"]), n):
+        win = c[j - 20:j - 2]
+        x = c[j]
+        a = _a(atr, j)
+        if d == 1:
+            L = min(w.l for w in win)
+            if x.l < L - 0.03 * a and x.c > L and (min(x.o, x.c) - x.l) / ((x.h - x.l) or 1e-9) >= 0.4 \
+                    and min(range(len(win)), key=lambda q: win[q].l) <= len(win) - 3 \
+                    and not any(w.l < L for w in c[j - 2:j]):
+                out.append({"dir": 1, "j": j, "r": j, "level": L, "kind": "RNG_L", "scope": "range", "extreme": x.l,
+                            "wick": (min(x.o, x.c) - x.l) / ((x.h - x.l) or 1e-9), "ts": x.t})
+        else:
+            L = max(w.h for w in win)
+            if x.h > L + 0.03 * a and x.c < L and (x.h - max(x.o, x.c)) / ((x.h - x.l) or 1e-9) >= 0.4 \
+                    and max(range(len(win)), key=lambda q: win[q].h) <= len(win) - 3 \
+                    and not any(w.h > L for w in c[j - 2:j]):
+                out.append({"dir": -1, "j": j, "r": j, "level": L, "kind": "RNG_H", "scope": "range", "extreme": x.h,
+                            "wick": (x.h - max(x.o, x.c)) / ((x.h - x.l) or 1e-9), "ts": x.t})
+    return out
+
+
+ANY = lambda l: True
+REVERSAL_SPECS = [
+    {"name": "SILVER_BULLET", "tf": "ttf", "zones": ["FVG"], "level_ok": ANY, "gate": gate_sb,
+     "lb": 24, "age": 12, "mss_window": 8},
+    {"name": "ICT_2022", "zones": ["FVG"], "level_ok": lambda l: l["scope"] == "external", "gate": gate_2022},
+    {"name": "JUDAS_SWING", "zones": ["FVG", "OB"], "profiles": {"SCALP", "INTRADAY"},
+     "level_ok": lambda l: l["kind"] in ("ASIA_H", "ASIA_L", "LON_H", "LON_L"), "gate": gate_judas},
+    {"name": "TURTLE_SOUP", "zones": ["FVG", "OB", "RB"], "level_ok": ANY, "sweeper": sweeper_turtle},
+    {"name": "MARKET_MAKER_MODEL", "zones": ["FVG", "OB", "BB"], "level_ok": lambda l: l["scope"] == "external",
+     "gate": gate_mm},
+    {"name": "POWER_OF_THREE", "zones": ["FVG", "OB"], "profiles": {"SCALP", "INTRADAY"},
+     "level_ok": lambda l: l["kind"] in ("ASIA_H", "ASIA_L"), "gate": gate_po3},
+    {"name": "LIQ_SWEEP_MSS_FVG", "zones": ["FVG"], "level_ok": ANY},
+    {"name": "BREAKER_BLOCK", "zones": ["BB"], "level_ok": ANY},
+    {"name": "UNICORN", "zones": ["UNICORN"], "level_ok": ANY},
+]
+
+
+def model_fvg_continuation(ctx, d):
+    A, cfg = ctx["stf"], ctx["cfg"]
+    c, n = A["c"], len(A["c"])
+    if ctx["bias"]["dir"] != d:
+        return rej(ctx, "FVGC needs HTF alignment")
+    if not A["ev_x"] or A["ev_x"][-1]["dir"] != d:
+        return rej(ctx, "FVGC: external STF structure not aligned")
+    best = None
+    for ev in reversed(A["ev_i"][-6:]):
+        if ev["dir"] != d or ev["kind"] != "BOS" or ev["disp_i"] is None or ev["prot"] is None:
+            continue
+        if n - 1 - ev["i"] > cfg["setup_age"]:
+            continue
+        for z in A["fvgs"]:
+            if z["dir"] != d or z["inv_i"] is not None or z["mid_i"] < ev["disp_i"] - 1 or z["i"] > ev["i"] + 2:
+                continue
+            p = ev["prot"]
+            if d == 1:
+                dealing = (p.price, max(x.h for x in c[p.i:]))
+            else:
+                dealing = (min(x.l for x in c[p.i:]), p.price)
+            if dealing[1] - dealing[0] < 1.5 * A["a"]:
+                continue
+            parts = {"htf": 15, "sweep": 0, "struct": 8 + min(8, round(4 * ev["disp"])), "cont": 8}
+            cand = assemble(ctx, "FVG_CONTINUATION", d, dict(z), p.price, dealing, parts,
+                            event_key(d, p.price, c[p.i].t), ["HTF aligned", f"BOS displacement {ev['disp']:.1f}xATR",
+                                                              "continuation FVG"], (), vol_support(A, ev["disp_i"]))
+            if cand and (best is None or cand["score"] > best["score"]):
+                best = cand
+    return best or rej(ctx, "FVGC: no valid continuation setup")
+
+
+def model_ote(ctx, d):
+    A, cfg = ctx["stf"], ctx["cfg"]
+    c, n = A["c"], len(A["c"])
+    best = None
+    for ev in reversed(A["ev_i"][-5:]):
+        if ev["dir"] != d or ev["disp_i"] is None or ev["prot"] is None or n - 1 - ev["i"] > cfg["setup_age"]:
+            continue
+        ok, hp, hn = htf_rule(ctx, d, None)
+        if not ok:
+            return rej(ctx, "OTE: " + hn)
+        p = ev["prot"]
+        dealing = (p.price, max(x.h for x in c[p.i:])) if d == 1 else (min(x.l for x in c[p.i:]), p.price)
+        if dealing[1] - dealing[0] < 2.5 * A["a"]:
+            continue
+        b_lo, b_hi = ote_band(dealing, d)
+        lvl = dealing[1] - 0.705 * (dealing[1] - dealing[0]) if d == 1 else dealing[0] + 0.705 * (dealing[1] - dealing[0])
+        pois = [z for z in A["fvgs"] + A["obs"] + A["bbs"] if z["dir"] == d and z["inv_i"] is None
+                and z["lo"] <= b_hi and z["hi"] >= b_lo]
+        zone = {"kind": "OTE", "dir": d, "lo": b_lo, "hi": b_hi, "ce": lvl, "entry": lvl, "ce_ms": None,
+                "inv_ms": None, "tf_ms": TF_MS[A["tf"]], "tf": A["tf"]}
+        # retrace already through the band without a confirmed bounce => skip
+        if any((x.l <= b_lo if d == 1 else x.h >= b_hi) for x in c[ev["i"] + 1:]):
+            rej(ctx, "OTE band already violated")
+            continue
+        parts = {"htf": hp, "sweep": 0, "struct": (10 if ev["kind"] == "MSS" else 7) + min(8, round(4 * ev["disp"])),
+                 "poi": 4 if pois else 0}
+        cand = assemble(ctx, "OPTIMAL_TRADE_ENTRY", d, zone, p.price, dealing, parts,
+                        event_key(d, p.price, c[p.i].t), [hn, f"{ev['kind']} leg {dealing[1]-dealing[0]:.1f} pts",
+                                                         "OTE 0.705" + (" + POI overlap" if pois else "")],
+                        (), vol_support(A, ev["disp_i"]))
+        if cand and (best is None or cand["score"] > best["score"]):
+            best = cand
+    return best or rej(ctx, "OTE: no valid leg/retrace")
+
+
+def evaluate_models(ctx) -> list:
+    out = []
+    pname = ctx["profile"]
+    for d in (1, -1):
+        runners = [(s["name"], (lambda s=s, d=d: core_reversal(ctx, s, d)))
+                   for s in REVERSAL_SPECS if pname in s.get("profiles", set(PROFILES))]
+        runners.append(("FVG_CONTINUATION", lambda d=d: model_fvg_continuation(ctx, d)))
+        runners.append(("OPTIMAL_TRADE_ENTRY", lambda d=d: model_ote(ctx, d)))
+        for name, fn in runners:
+            try:
+                r = fn()
+            except Exception as e:  # a single model must never crash the scan
+                log.error("Model %s/%s crashed: %s", pname, name, e)
+                log.debug(traceback.format_exc())
+                continue
+            if r:
+                out.append(r)
+    return out
+
+
+# =============================================================================
+# 11. SIGNAL GATING, DISPATCH
+# =============================================================================
+def guards(state: dict, s: dict, prices: dict, now: int):
+    d = s["d"]
+    cd = state["cooldowns"].get(f"{s['profile']}:{s['dir']}", 0)
+    if now < cd:
+        return f"cooldown {int((cd - now) / 60000)} min"
+    a = s["atr_stf"]
+    for r in state["recent"]:
+        if now - r["ts"] < 12 * 3600_000 and r["k"] == s["event_key"]:
+            return "same liquidity event already signalled"
+        if now - r["ts"] < 6 * 3600_000 and r["d"] == s["dir"] and abs(r["e"] - s["entry"]) < 0.5 * a:
+            return "duplicate zone already signalled"
+    act = [x for x in state["active"] if x["status"] in ("PENDING", "OPEN")]
+    if len(act) >= MAX_ACTIVE_SIGNALS:
+        return "max active signals reached"
+    for x in act:
+        if x["profile"] == s["profile"]:
+            return "profile already has an active signal"
+        if x["dir"] != s["dir"]:
+            return "opposite-direction signal active"
+        if abs(x["entry"] - s["entry"]) < 0.75 * a or x["event_key"] == s["event_key"]:
+            return "overlaps an active signal"
+    return None
+
+
+def create_signal(s: dict, now: int) -> dict:
+    code = PROFILE_CODE[s["profile"]]
+    stamp = datetime.fromtimestamp(now / 1000, timezone.utc).strftime("%Y%m%d-%H%M")
+    digest = hashlib.sha1(f"{now}{s['entry']}{s['model']}".encode()).hexdigest()[:4]
+    sid = f"{stamp}-{code}-{s['dir'][0]}{digest}"
+    return {"id": sid, "dir": s["dir"], "profile": s["profile"], "model": s["model"], "entry": s["entry"],
+            "sl": s["sl"], "tp": s["tp"], "rr": s["rr"], "risk": s["risk"], "mode": s["mode"],
+            "score": s["score"], "grade": s["grade"], "regime": s["regime"], "event_key": s["event_key"],
+            "created_ms": now, "created_iso": iso(now), "expires_ms": now + PROFILES[s["profile"]]["pending_expiry_min"] * 60_000,
+            "first_monitor_t": (now // TF_MS["5m"] + 1) * TF_MS["5m"], "last_candle_t": now // TF_MS["5m"] * TF_MS["5m"],
+            "status": "PENDING", "filled": False, "filled_ms": None, "delivered": False, "tg_msg_id": None,
+            "atr_stf": s["atr_stf"], "notes": s["notes"][:8], "target": s["target"], "session": s["session"]}
+
+
+# =============================================================================
+# 12. ACTIVE SIGNAL MONITORING
+# =============================================================================
+def eval_candle(sig: dict, x: Candle, fine, depth: int = 0) -> list:
+    d = 1 if sig["dir"] == "BUY" else -1
+    E, S, T = sig["entry"], sig["sl"], sig["tp"]
+    sl_hit = (x.l <= S) if d == 1 else (x.h >= S)
+    tp_hit = (x.h >= T) if d == 1 else (x.l <= T)
+    touched = (x.l <= E) if d == 1 else (x.h >= E)
+
+    def replay():
+        if depth != 0 or fine is None:
+            return None
+        m1 = fine(x.t)
+        if not m1:
+            return None
+        evs = []
+        for m in m1:
+            r = eval_candle(sig, m, None, 1)
+            evs += r
+            if any(k in ("TP", "SL", "CANCEL") for k, _ in r):
+                break
+        return evs
+
+    if not sig["filled"]:
+        if not touched:
+            if tp_hit:                      # target traded before the entry was ever reached
+                return [("CANCEL", x.t)]
+            return []
+        if tp_hit:
+            r = replay()
+            if r is not None:
+                return r
+        sig["filled"], sig["filled_ms"] = True, x.t
+        evs = [("FILLED", x.t)]
+        if sl_hit:
+            evs.append(("SL", x.t))          # conservative: fill then stop-out
+        return evs
+    if sl_hit and tp_hit:
+        r = replay()
+        return r if r is not None else [("SL", x.t)]   # conservative: SL first
+    if sl_hit:
+        return [("SL", x.t)]
+    if tp_hit:
+        return [("TP", x.t)]
+    return []
+
+
+def update_bucket(st: dict, sig: dict, outcome: str, r: float):
+    for fam, key in (("profile", sig["profile"]), ("model", sig["model"]), ("regime", sig["regime"]),
+                     ("grade", sig["grade"]), ("direction", sig["dir"])):
+        b = st["buckets"][fam].setdefault(key, {"w": 0, "l": 0, "r": 0.0})
+        if outcome == "TP":
+            b["w"] += 1
+        else:
+            b["l"] += 1
+        b["r"] = round(b["r"] + r, 3)
+
+
+def resolve(st: dict, sig: dict, outcome: str, ts: int, reason: str = ""):
+    """Resolve a signal exactly once, record statistics and queue the Telegram notification."""
+    if sig["status"] in ("TP", "SL", "EXPIRED"):
+        return
+    sig["status"], sig["resolved_ms"], sig["resolved_iso"] = outcome, ts, iso(ts)
+    t = st["totals"]
+    emoji = {"TP": "✅", "SL": "❌", "EXPIRED": "⌛"}[outcome]
+    head = f"GOLD {sig['dir']}"
+    if outcome == "TP":
+        r = round(sig["rr"], 2)
+        sig["r"] = r
+        t["tp"] += 1
+        t["gross_win_r"] += r
+        text = f"{emoji} {head} TP hit\nTP: <code>{px(sig['tp'])}</code>\nResult: +{r:.2f}R"
+    elif outcome == "SL":
+        sig["r"] = -1.0
+        t["sl"] += 1
+        t["gross_loss_r"] += 1.0
+        text = f"{emoji} {head} SL hit\nSL: <code>{px(sig['sl'])}</code>\nResult: -1.00R"
+    else:
+        sig["r"] = 0.0
+        t["expired"] += 1
+        text = f"{emoji} {head} entry expired (never filled)\nEntry: <code>{px(sig['entry'])}</code>\nReason: {html.escape(reason or 'time limit')}"
+    if outcome in ("TP", "SL"):
+        t["net_r"] = round(t["net_r"] + sig["r"], 3)
+        bump_daily(st, ts, outcome.lower())
+        bump_daily(st, ts, "net_r", sig["r"])
+        update_bucket(st, sig, outcome, sig["r"])
+        if outcome == "SL":   # extra cooldown for the losing direction
+            st["cooldowns"][f"{sig['profile']}:{sig['dir']}"] = ts + 2 * PROFILES[sig["profile"]]["cooldown_min"] * 60_000
+    else:
+        bump_daily(st, ts, "expired")
+    enqueue(st, f"{sig['id']}:{outcome}", "status", text, sig["id"])
+    st["history"].append({"id": sig["id"], "profile": sig["profile"], "model": sig["model"], "dir": sig["dir"],
+                          "grade": sig["grade"], "regime": sig["regime"], "outcome": outcome, "r": sig["r"],
+                          "entry": sig["entry"], "sl": sig["sl"], "tp": sig["tp"], "created": sig["created_iso"],
+                          "resolved": sig["resolved_iso"], "score": sig["score"], "reason": reason})
+    if sig in st["active"]:
+        st["active"].remove(sig)
+    log.info("SIGNAL %s -> %s (%s) R=%.2f", sig["id"], outcome, reason, sig["r"])
+
+
+def monitor_signals(st: dict, c5: list, fine, now: int):
+    closed = [x for x in c5 if x.t + TF_MS["5m"] <= now]
+    for sig in list(st["active"]):
+        if not sig["delivered"]:
+            continue
+        done = False
+        for x in closed:
+            if x.t < sig["first_monitor_t"] or x.t <= sig["last_candle_t"]:
+                continue
+            if not sig["filled"] and x.t >= sig["expires_ms"]:
+                resolve(st, sig, "EXPIRED", sig["expires_ms"], "entry not reached before expiry")
+                done = True
+                break
+            for kind, ts in eval_candle(sig, x, fine):
+                if kind == "FILLED":
+                    sig["status"] = "OPEN"
+                    st["totals"]["filled"] += 1
+                    bump_daily(st, ts, "filled")
+                    enqueue(st, f"{sig['id']}:FILLED", "status",
+                            f"🔔 GOLD {sig['dir']} entry filled\nEntry: <code>{px(sig['entry'])}</code>", sig["id"])
+                    log.info("SIGNAL %s entry FILLED", sig["id"])
+                elif kind in ("TP", "SL"):
+                    resolve(st, sig, kind, ts + TF_MS["5m"] - 1, "confirmed on closed candle")
+                    done = True
+                elif kind == "CANCEL":
+                    resolve(st, sig, "EXPIRED", ts, "target traded before entry was reached")
+                    done = True
+            if done:
+                break
+            sig["last_candle_t"] = x.t
+        if not done and not sig["filled"] and now >= sig["expires_ms"]:
+            resolve(st, sig, "EXPIRED", now, "entry not reached before expiry")
+    if closed:
+        st["monitor"]["last_candle_t"] = max(st["monitor"]["last_candle_t"], closed[-1].t)
+
+
+# =============================================================================
+# 13. PERFORMANCE, ADAPTATION, CIRCUIT BREAKER, SUMMARY
+# =============================================================================
+def resolved_trades(st: dict) -> list:
+    return [h for h in st["history"] if h["outcome"] in ("TP", "SL")]
+
+
+def update_adaptive(st: dict):
+    """Gradual, bounded, raise-only threshold offsets driven by resolved GOLD trades."""
+    ad = st["adaptive"]
+    rt = resolved_trades(st)
+    if len(rt) <= ad["adapt_n"]:
+        return
+    ad["adapt_n"] = len(rt)
+    mins = {"profile": 20, "model": 12, "regime": 15}
+    for fam, field in (("profile", "profile"), ("model", "model"), ("regime", "regime")):
+        for key in {h[field] for h in rt}:
+            sub = [h for h in rt if h[field] == key][-30:]
+            if len(sub) < mins[fam]:
+                continue
+            exp = sum(h["r"] for h in sub) / len(sub)
+            k = f"{fam}:{key}"
+            cur = ad["offsets"].get(k, 0)
+            new = min(8, cur + 2) if exp < -0.2 else max(0, cur - 1) if exp > 0 else cur
+            if new != cur:
+                ad["offsets"][k] = new
+                ad["history"].append({"ts": iso(now_ms()), "key": k, "from": cur, "to": new, "n": len(sub),
+                                      "expectancy_r": round(exp, 3)})
+                log.info("Adaptive: %s offset %s -> %s (n=%d, expectancy %.2fR)", k, cur, new, len(sub), exp)
+
+
+def check_breaker(st: dict, now: int):
+    b = st["breaker"]
+    rt = resolved_trades(st)
+    if now < b["until_ms"]:
+        return f"circuit breaker active until {iso(b['until_ms'])} ({b['reason']})"
+    if len(rt) <= b["resolved_at_trigger"]:
+        return None
+    streak = 0
+    for h in reversed(rt):
+        if h["outcome"] == "SL":
+            streak += 1
+        else:
+            break
+    last = rt[-BREAKER_WINDOW:]
+    reason = None
+    if streak >= BREAKER_LOSS_STREAK:
+        reason = f"{streak} consecutive losses"
+    elif len(last) >= 10:
+        wr = sum(1 for h in last if h["outcome"] == "TP") / len(last)
+        net = sum(h["r"] for h in last)
+        if wr < 0.25 or net <= -6:
+            reason = f"last {len(last)} trades: win rate {wr:.0%}, net {net:+.1f}R"
+    if reason:
+        b.update({"until_ms": now + BREAKER_HOURS * 3600_000, "reason": reason, "resolved_at_trigger": len(rt)})
+        log.warning("CIRCUIT BREAKER triggered: %s - new signals suppressed for %dh.", reason, BREAKER_HOURS)
+        return f"circuit breaker triggered ({reason})"
+    return None
+
+
+def wl_rate(w, l):
+    return f"{100 * w / (w + l):.1f}%" if (w + l) else "N/A"
+
+
+def build_summary(st: dict, ds: str) -> str:
+    d = st["daily"].get(ds, {})
+    t = st["totals"]
+    dw, dl = d.get("tp", 0), d.get("sl", 0)
+    pf = f"{t['gross_win_r'] / t['gross_loss_r']:.2f}" if t["gross_loss_r"] > 0 else "N/A"
+    pend = sum(1 for s in st["active"] if s["status"] == "PENDING")
+    opn = sum(1 for s in st["active"] if s["status"] == "OPEN")
+    lines = [f"📊 <b>GOLD Daily Summary</b> — {ds} (Asia/Manila)", "",
+             "<b>Daily Performance</b>",
+             f"Signals generated: {d.get('generated', 0)}", f"Filled entries: {d.get('filled', 0)}",
+             f"TP hits: {dw}", f"SL hits: {dl}", f"Expired (unfilled): {d.get('expired', 0)}",
+             f"Wins / Losses: {dw} / {dl}", f"Win rate: {wl_rate(dw, dl)}",
+             f"Net realized R: {d.get('net_r', 0.0):+.2f}R", "",
+             "<b>Overall Performance</b>",
+             f"Total signals: {t['generated']}", f"Wins / Losses: {t['tp']} / {t['sl']}",
+             f"Win rate: {wl_rate(t['tp'], t['sl'])}", f"Expired (unfilled): {t['expired']}",
+             f"Net realized R: {t['net_r']:+.2f}R", f"Profit factor: {pf}",
+             f"Active signals: {pend + opn} (pending {pend}, open {opn})"]
+    if time.time() * 1000 < st["breaker"]["until_ms"]:
+        lines.append(f"⚠️ Circuit breaker active: {html.escape(st['breaker']['reason'])}")
+    return "\n".join(lines)
+
+
+def maybe_summary(st: dict, now: int):
+    hh, mm = (int(x) for x in SUMMARY_TIME_MNL.split(":"))
+    nm = datetime.fromtimestamp(now / 1000, TZ_MNL)
+    today = nm.date()
+    for dte in (today - timedelta(days=1), today):
+        ds = dte.isoformat()
+        if st["last_summary_date"] >= ds:
+            continue
+        if nm < datetime.combine(dte, dtime(hh, mm), TZ_MNL):
+            continue
+        if dte != today and ds not in st["daily"]:
+            continue
+        enqueue(st, f"SUMMARY:{ds}", "summary", build_summary(st, ds), extra={"date": ds})
+        return
+
+
+# =============================================================================
+# 14. SCAN ORCHESTRATION
+# =============================================================================
+def health_alert(st: dict, text: str, now: int):
+    if now - st["health"]["last_alert_ms"] > 6 * 3600_000:
+        st["health"]["last_alert_ms"] = now
+        enqueue(st, f"HEALTH:{now // (6 * 3600_000)}", "status", "⚠️ " + html.escape(text), None, ttl=3 * 3600_000)
+
+
+def run_scan(st: dict, now: int):
+    hl = HLClient()
+    st["scan"]["last_scan_ms"] = now
+    st["scan"]["runs"] += 1
+    token, chat = tg_creds()
+    if not token or not chat:
+        log.error("Telegram credentials missing - NO alerts can be delivered; new signal generation suspended.")
+
+    # ---- market validation ----
+    try:
+        mkt = discover_market(hl)
+    except (HLError, DataError) as e:
+        log.error("Hyperliquid market validation failed: %s - scan aborted (no signals generated).", e)
+        flush_outbox(st, None, now)
+        return
+    if not mkt["ok"]:
+        log.error("GOLD market unavailable: %s - signal generation stopped.", mkt["reason"])
+        health_alert(st, f"GOLD signal engine halted: {mkt['reason']}", now)
+        flush_outbox(st, None, now)
+        return
+    coin = mkt["coin"]
+    log.info("Market validated: %s (mark=%s oracle=%s funding=%s)", coin, mkt["ctx"].get("markPx"),
+             mkt["ctx"].get("oraclePx"), mkt["ctx"].get("funding"))
+
+    # ---- candles (closed only) ----
+    D_raw, errs = {}, []
+    act = [s for s in st["active"] if s["delivered"]]
+    m5_count = TF_FETCH["5m"]
+    if act:
+        oldest = min(s["last_candle_t"] for s in act)
+        m5_count = min(4900, max(m5_count, int((now - oldest) / TF_MS["5m"]) + 6))
+    for tf in ("5m", "15m", "1h", "4h", "1d"):
+        try:
+            c = fetch_tf(hl, coin, tf, m5_count if tf == "5m" else TF_FETCH[tf], now)
+            ok, why = quality_check(c, tf, now)
+            D_raw[tf] = (c, ok, why)
+            if not ok:
+                log.warning("Data quality: %s", why)
+        except (HLError, DataError) as e:
+            D_raw[tf] = ([], False, str(e))
+            log.error("Candle fetch failed for %s: %s", tf, e)
+
+    c5 = D_raw["5m"][0]
+
+    def fine(t):
+        """M1 candles inside one M5 candle - resolves same-candle TP/SL ordering when possible."""
+        try:
+            m1 = parse_candles(hl.candles(coin, "1m", t, t + TF_MS["5m"] - 1), "1m", now)
+            return [x for x in m1 if t <= x.t < t + TF_MS["5m"]] or None
+        except (HLError, DataError):
+            return None
+
+    # ---- monitor active signals (first, so slots free up) ----
+    if act:
+        if c5:
+            monitor_signals(st, c5, fine, now)
+        else:
+            log.error("No M5 data - active signals cannot be monitored this scan.")
+    price_now = None
+    prices = None
+    try:
+        prices = gather_prices(hl, mkt, c5[-1].c if c5 else None)
+        price_now = prices["price"]
+    except (HLError, DataError) as e:
+        log.error("Price validation failed: %s", e)
+    flush_outbox(st, price_now, now)
+    save_state(st)
+    update_adaptive(st)
+
+    # ---- generation gates ----
+    if not token or not chat:
+        return
+    if prices is None:
+        log.warning("No validated price - signal generation skipped.")
+        return
+    brk = check_breaker(st, now)
+    if brk:
+        log.warning("Signal generation suppressed: %s", brk)
+        return
+    for tf in ("5m", "15m", "1h"):
+        if not D_raw[tf][1]:
+            log.warning("Signal generation skipped: %s", D_raw[tf][2])
+            return
+    a5 = atr_series(c5)[-1] if len(c5) > 20 else None
+    if prices["spread"] is not None and (prices["spread"] > 0.002 * prices["price"]
+                                          or (a5 and prices["spread"] > 0.5 * a5)):
+        log.warning("Spread %.2f too wide for execution - skipped.", prices["spread"])
+        return
+    if prices["depth"] is not None and prices["depth"] <= 0:
+        log.warning("Order book empty - skipped.")
+        return
+
+    # ---- analysis ----
+    D = {}
+    for tf, (c, ok, _) in D_raw.items():
+        D[tf] = analyze(c, tf) if ok else None
+    if not D.get("1h") or not D.get("15m") or not D.get("5m"):
+        log.warning("Analysis unavailable for core timeframes - skipped.")
+        return
+    regime = regime_of(D)
+    log.info("Price %.2f | regime %s | session %s | spread %s", prices["price"], regime, flags_at(now)["label"],
+             f"{prices['spread']:.2f}" if prices["spread"] is not None else "n/a")
+
+    qualified = []
+    for pname, cfg in PROFILES.items():
+        if not cfg["enabled"]:
+            continue
+        ctx = build_ctx(pname, D, prices, now, regime)
+        if ctx is None:
+            log.info("[%s] required timeframe data unavailable - skipped.", pname)
+            continue
+        cands = evaluate_models(ctx)
+        good = []
+        for s in cands:
+            need = required_score(st["adaptive"], pname, s["model"], regime)
+            if s["score"] < need:
+                log.info("[%s] %s %s rejected: score %.0f < %.0f", pname, s["model"], s["dir"], s["score"], need)
+                continue
+            good.append(s)
+        if good:
+            best = max(good, key=lambda s: (s["score"], s["rr"]))
+            log.info("[%s] QUALIFIED %s %s score=%.0f (%s) RR=%.2f %s | %s", pname, best["model"], best["dir"],
+                     best["score"], best["grade"], best["rr"], best["mode"], "; ".join(best["notes"]))
+            qualified.append(best)
+        else:
+            top = ", ".join(f"{k} x{v}" for k, v in ctx["rej"].most_common(3)) or "no model produced a candidate"
+            log.info("[%s] WAIT - %s", pname, top)
+
+    sent = 0
+    for s in sorted(qualified, key=lambda s: (-s["score"], -s["rr"])):
+        if sent >= MAX_NEW_PER_SCAN:
+            break
+        why = guards(st, s, prices, now)
+        if why:
+            log.info("[%s] %s %s blocked: %s", s["profile"], s["model"], s["dir"], why)
+            continue
+        sig = create_signal(s, now)
+        st["active"].append(sig)
+        enqueue(st, f"SIG:{sig['id']}", "signal", fmt_signal(sig), sig["id"], ttl=SIGNAL_DELIVERY_TTL_MS)
+        flush_outbox(st, price_now, now)
+        save_state(st)
+        sent += 1
+    if not sent and not qualified:
+        log.info("No actionable setup this scan (WAIT).")
+
+
+def main() -> int:
+    setup_logging()
+    lock = RunLock()
+    if not lock.acquire():
+        log.warning("Another engine instance is running - exiting without scanning.")
+        return 0
+    rc = 0
+    st = load_state()
+    now = now_ms()
+    log.info("MIDAS ICT/SMC engine v%s | %s | active=%d", VERSION, iso(now), len(st["active"]))
+    try:
+        run_scan(st, now)
+        st["scan"]["last_ok_ms"] = now_ms()
+        maybe_summary(st, now_ms())
+        flush_outbox(st, None, now_ms())
+    except Exception as e:
+        log.error("Unexpected scan error: %s", scrub(e))
+        log.error(scrub(traceback.format_exc()))
+    finally:
+        try:
+            save_state(st)
+            log.info("State saved: active=%d history=%d net_r=%+.2f", len(st["active"]), len(st["history"]),
+                     st["totals"]["net_r"])
+        except Exception as e:
+            log.error("FAILED to save state: %s", e)
+            rc = 1
+        lock.release()
+    return rc
 
 
 if __name__ == "__main__":
