@@ -52,7 +52,7 @@
       "fill_ts": 1796641200000,
       "close_ts": null,
       "R": null,
-      "last_ts": 1796647200000,
+      "last_ts": 1796648100000,
       "thr": 70.0,
       "cal": "Calibration: building history (n=0/30); score is not a win probability"
     }
@@ -141,7 +141,7 @@
     "INTRADAY": 1796646645800
   },
   "daily_sent": "2026-12-06",
-  "ver": 2378,
+  "ver": 2384,
   "risk": {
     "streak": 1,
     "pause_until": 0,
@@ -296,7 +296,7 @@
     }
   },
   "run": {
-    "started": 1796647525710,
-    "completed": 1796647525710
+    "started": 1796648447413,
+    "completed": 1796648447413
   }
 }
