@@ -1,7 +1,62 @@
 {
   "schema": 1,
   "created": 1796292985743,
-  "signals": [],
+  "signals": [
+    {
+      "id": "38b65d744a",
+      "profile": "INTRADAY",
+      "d": 1,
+      "dir": "LONG",
+      "setup": "REVERSAL",
+      "entry": 3770.6,
+      "zlo": 3767.2,
+      "zhi": 3770.6,
+      "sl": 3750.8327,
+      "tp": 3823.3776,
+      "risk": 19.7673,
+      "reward": 52.7776,
+      "cost": 1.9195,
+      "rr": 2.35,
+      "score": 70,
+      "comps": {
+        "alignment": 8,
+        "structure": 10,
+        "sweep": 8.0,
+        "poi": 11,
+        "displacement": 8,
+        "entry_confirm": 5,
+        "ema": 4,
+        "vwap": 0,
+        "rsi": 4,
+        "adx": 1,
+        "rvol": 3,
+        "rr": 4.2,
+        "regime": 2,
+        "timing": 2
+      },
+      "regime": "VOL_EXPANSION",
+      "poi": "OB+SD",
+      "liq": "MTF",
+      "ev": "MSS",
+      "scope": "external",
+      "ote": true,
+      "poi_ctx": "1h FVG",
+      "bias": 1,
+      "mtrend": -1,
+      "tp_cls": "MTF",
+      "rvol": 1.5705304740606874,
+      "status": "PENDING",
+      "created_ts": 1796641245800,
+      "track_ts": 1796641200000,
+      "expires_ts": 1796648400000,
+      "fill_ts": null,
+      "close_ts": null,
+      "R": null,
+      "last_ts": 0,
+      "thr": 70.0,
+      "cal": "Calibration: building history (n=0/30); score is not a win probability"
+    }
+  ],
   "history": [
     {
       "id": "236e2d8dbf",
@@ -59,14 +114,15 @@
     }
   ],
   "seen": [
-    "SCALP|1|1796338800000|1796342700000"
+    "SCALP|1|1796338800000|1796342700000",
+    "INTRADAY|1|1796621400000|1796630400000"
   ],
   "zones": [
     {
-      "ts": 1796349639556,
+      "ts": 1796641245800,
       "d": 1,
-      "lo": 3728.7,
-      "hi": 3730.3
+      "lo": 3767.2,
+      "hi": 3770.6
     }
   ],
   "outbox": [],
@@ -77,13 +133,15 @@
     "sig:236e2d8dbf:SL",
     "daily:2026-12-04",
     "daily:2026-12-05",
-    "daily:2026-12-06"
+    "daily:2026-12-06",
+    "sig:38b65d744a:NEW"
   ],
   "cooldowns": {
-    "SCALP": 1796353800000
+    "SCALP": 1796353800000,
+    "INTRADAY": 1796646645800
   },
   "daily_sent": "2026-12-06",
-  "ver": 2329,
+  "ver": 2336,
   "risk": {
     "streak": 1,
     "pause_until": 0,
@@ -207,7 +265,7 @@
       }
     },
     "funnel": {
-      "signals": 1,
+      "signals": 2,
       "filled": 1,
       "expired": 0,
       "invalidated": 0,
@@ -216,6 +274,10 @@
         "SCALP": {
           "signals": 1,
           "filled": 1
+        },
+        "INTRADAY": {
+          "signals": 1,
+          "filled": 0
         }
       }
     }
@@ -234,7 +296,7 @@
     }
   },
   "run": {
-    "started": 1796640322637,
-    "completed": 1796640322637
+    "started": 1796641245800,
+    "completed": 1796641245800
   }
 }
