@@ -45,14 +45,14 @@
       "mtrend": -1,
       "tp_cls": "MTF",
       "rvol": 1.5705304740606874,
-      "status": "PENDING",
+      "status": "ACTIVE",
       "created_ts": 1796641245800,
       "track_ts": 1796641200000,
       "expires_ts": 1796648400000,
-      "fill_ts": null,
+      "fill_ts": 1796641200000,
       "close_ts": null,
       "R": null,
-      "last_ts": 0,
+      "last_ts": 1796641800000,
       "thr": 70.0,
       "cal": "Calibration: building history (n=0/30); score is not a win probability"
     }
@@ -141,7 +141,7 @@
     "INTRADAY": 1796646645800
   },
   "daily_sent": "2026-12-06",
-  "ver": 2336,
+  "ver": 2342,
   "risk": {
     "streak": 1,
     "pause_until": 0,
@@ -266,7 +266,7 @@
     },
     "funnel": {
       "signals": 2,
-      "filled": 1,
+      "filled": 2,
       "expired": 0,
       "invalidated": 0,
       "timeouts": 0,
@@ -277,7 +277,7 @@
         },
         "INTRADAY": {
           "signals": 1,
-          "filled": 0
+          "filled": 1
         }
       }
     }
@@ -296,7 +296,7 @@
     }
   },
   "run": {
-    "started": 1796641245800,
-    "completed": 1796641245800
+    "started": 1796642124775,
+    "completed": 1796642124775
   }
 }
