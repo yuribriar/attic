@@ -9,7 +9,9 @@ One execution == one complete scan, then a clean exit (built for GitHub Actions)
 * Strategy    : ICT / Smart Money Concepts (structure, liquidity, FVG, OB, breakers,
                 premium/discount, OTE, sessions, 12 trade models) on closed candles only.
 * Output      : Telegram signals (Entry / TP / SL, single TP) + trade-status replies
-                + one daily performance summary (Asia/Manila).
+                + one daily performance summary (Asia/Manila)
+                + weekly calibration report. Candidates that are NOT sent are paper-tracked ("shadow") so
+                scores/thresholds can be calibrated from real outcomes: python midas_ict_engine.py --report
 * Memory      : state.json (atomic writes) - active signals, history, stats, cooldowns,
                 adaptive offsets, circuit breaker, Telegram outbox.
 * Safety      : signal generation / monitoring only. No trading, no private keys.
@@ -44,7 +46,7 @@ except ImportError:  # pragma: no cover
 # =============================================================================
 # 1. CONFIGURATION
 # =============================================================================
-VERSION = "1.0.0"
+VERSION = "1.2.0"
 HL_URL = "https://api.hyperliquid.xyz/info"
 HL_DEX = "xyz"
 HL_COIN_HINT = "xyz:GOLD"
@@ -70,6 +72,12 @@ SUMMARY_TIME_MNL = "23:30"       # daily summary delivery time (Asia/Manila, HH:
 BREAKER_HOURS = 6
 BREAKER_LOSS_STREAK = 4
 BREAKER_WINDOW = 12
+SHADOW_MAX_OPEN = 60             # paper-tracked candidates (not sent to Telegram) tracked at once
+SHADOW_MAX_PER_SCAN = 8
+SHADOW_KEEP_CLOSED = 800
+SHADOW_DEDUP_MS = 12 * 3600_000
+WEEKLY_REPORT = True             # Sunday calibration report (after SUMMARY_TIME_MNL, Asia/Manila)
+ADAPT_DECAY_MS = 24 * 3600_000   # a raised score offset relaxes by 1 point per day without new data
 
 TF_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000,
          "4h": 14_400_000, "1d": 86_400_000}
@@ -79,13 +87,13 @@ STALE_MAX_MS = {"5m": 25 * 60_000, "15m": 50 * 60_000, "1h": 210 * 60_000,
 
 PROFILES = {
     "SCALP": dict(htf="1h", stf="15m", ttf="5m", enabled=True, cooldown_min=20,
-                  pending_expiry_min=60, max_entry_dist_atr=1.6, max_risk_atr=3.5,
+                  pending_expiry_min=60, max_hold_min=240, max_entry_dist_atr=1.6, max_risk_atr=3.5,
                   min_risk_atr=0.45, max_tp_atr=12.0, sweep_lb=32, setup_age=16, mss_window=8),
     "INTRADAY": dict(htf="4h", stf="1h", ttf="15m", enabled=True, cooldown_min=60,
-                     pending_expiry_min=240, max_entry_dist_atr=1.6, max_risk_atr=3.0,
+                     pending_expiry_min=240, max_hold_min=720, max_entry_dist_atr=1.6, max_risk_atr=3.0,
                      min_risk_atr=0.45, max_tp_atr=10.0, sweep_lb=30, setup_age=14, mss_window=6),
     "DAYTRADE": dict(htf="1d", stf="4h", ttf="1h", enabled=True, cooldown_min=180,
-                     pending_expiry_min=720, max_entry_dist_atr=1.5, max_risk_atr=2.5,
+                     pending_expiry_min=720, max_hold_min=2880, max_entry_dist_atr=1.5, max_risk_atr=2.5,
                      min_risk_atr=0.40, max_tp_atr=8.0, sweep_lb=24, setup_age=10, mss_window=5),
 }
 PROFILE_CODE = {"SCALP": "SC", "INTRADAY": "ID", "DAYTRADE": "DT"}
@@ -203,8 +211,9 @@ def default_state() -> dict:
         "monitor": {"last_candle_t": 0},
         "telegram": {"last_signal_ok": "", "last_status_ok": "", "last_summary_ok": "", "last_failure": ""},
         "outbox": [], "sent_keys": {}, "msg_ids": {},
-        "last_summary_date": "",
-        "adaptive": {"offsets": {}, "history": [], "adapt_n": 0},
+        "last_summary_date": "", "last_report_date": "",
+        "shadow": {"open": [], "closed": [], "keys": {}},
+        "adaptive": {"offsets": {}, "history": [], "adapt_n": 0, "seen": {}, "stamp": {}},
         "breaker": {"until_ms": 0, "reason": "", "resolved_at_trigger": 0},
         "health": {"last_alert_ms": 0},
         "scan": {"last_scan_ms": 0, "last_ok_ms": 0, "runs": 0},
@@ -247,6 +256,11 @@ def trim_state(st: dict):
     st["recent"] = st["recent"][-200:]
     st["adaptive"]["history"] = st["adaptive"]["history"][-200:]
     st["outbox"] = st["outbox"][-100:]
+    sh = st["shadow"]
+    sh["open"] = sh["open"][-SHADOW_MAX_OPEN:]
+    sh["closed"] = sh["closed"][-SHADOW_KEEP_CLOSED:]
+    cut = now_ms() - 2 * SHADOW_DEDUP_MS
+    sh["keys"] = {k: v for k, v in sh["keys"].items() if v > cut}
     if len(st["daily"]) > 90:
         for k in sorted(st["daily"])[:-90]:
             del st["daily"][k]
@@ -925,7 +939,7 @@ def build_levels(ctx: dict, D: dict, now: int) -> list:
             add(dw["PW"][1], "SSL", "PWL", "external", dw["PW"][2], 6)
     m15 = D.get("15m")
     if m15:
-        for tag, sh, eh in (("ASIA", 20 - 24, 0), ("LON", 2, 11), ("NY", 7, 16)):
+        for tag, sh, eh in (("ASIA", 20 - 24, 0), ("LON", 2, 7), ("NY", 7, 16)):
             r = window_range(m15["c"], "15m", now, sh, eh)
             if r:
                 add(r[0], "BSL", f"{tag}_H", "external", r[2], 4)
@@ -1627,7 +1641,8 @@ def create_signal(s: dict, now: int) -> dict:
             "created_ms": now, "created_iso": iso(now), "expires_ms": now + PROFILES[s["profile"]]["pending_expiry_min"] * 60_000,
             "first_monitor_t": (now // TF_MS["5m"] + 1) * TF_MS["5m"], "last_candle_t": now // TF_MS["5m"] * TF_MS["5m"],
             "status": "PENDING", "filled": False, "filled_ms": None, "delivered": False, "tg_msg_id": None,
-            "atr_stf": s["atr_stf"], "notes": s["notes"][:8], "target": s["target"], "session": s["session"]}
+            "atr_stf": s["atr_stf"], "notes": s["notes"][:8], "target": s["target"], "session": s["session"],
+            "parts": s.get("parts", {})}
 
 
 # =============================================================================
@@ -1661,16 +1676,22 @@ def eval_candle(sig: dict, x: Candle, fine, depth: int = 0) -> list:
             return []
         if tp_hit:
             r = replay()
-            if r is not None:
+            if r:
                 return r
         sig["filled"], sig["filled_ms"] = True, x.t
         evs = [("FILLED", x.t)]
         if sl_hit:
             evs.append(("SL", x.t))          # conservative: fill then stop-out
+        elif tp_hit:
+            # Entry and TP both traded in this candle and no 1m data is available to order them.
+            # Typical candle path: bullish = O-L-H-C (entry dip first, then TP), bearish = O-H-L-C
+            # (TP first, then the entry fills afterwards, so the trade stays open).
+            if (x.c > x.o) == (d == 1):
+                evs.append(("TP", x.t))
         return evs
     if sl_hit and tp_hit:
         r = replay()
-        return r if r is not None else [("SL", x.t)]   # conservative: SL first
+        return r if r else [("SL", x.t)]   # conservative: SL first
     if sl_hit:
         return [("SL", x.t)]
     if tp_hit:
@@ -1682,20 +1703,20 @@ def update_bucket(st: dict, sig: dict, outcome: str, r: float):
     for fam, key in (("profile", sig["profile"]), ("model", sig["model"]), ("regime", sig["regime"]),
                      ("grade", sig["grade"]), ("direction", sig["dir"])):
         b = st["buckets"][fam].setdefault(key, {"w": 0, "l": 0, "r": 0.0})
-        if outcome == "TP":
+        if outcome == "TP" or (outcome == "TIME" and r > 0):
             b["w"] += 1
         else:
             b["l"] += 1
         b["r"] = round(b["r"] + r, 3)
 
 
-def resolve(st: dict, sig: dict, outcome: str, ts: int, reason: str = ""):
+def resolve(st: dict, sig: dict, outcome: str, ts: int, reason: str = "", exit_px=None):
     """Resolve a signal exactly once, record statistics and queue the Telegram notification."""
-    if sig["status"] in ("TP", "SL", "EXPIRED"):
+    if sig["status"] in ("TP", "SL", "EXPIRED", "TIME"):
         return
     sig["status"], sig["resolved_ms"], sig["resolved_iso"] = outcome, ts, iso(ts)
     t = st["totals"]
-    emoji = {"TP": "✅", "SL": "❌", "EXPIRED": "⌛"}[outcome]
+    emoji = {"TP": "✅", "SL": "❌", "EXPIRED": "⌛", "TIME": "⏱"}[outcome]
     head = f"GOLD {sig['dir']}"
     if outcome == "TP":
         r = round(sig["rr"], 2)
@@ -1708,13 +1729,24 @@ def resolve(st: dict, sig: dict, outcome: str, ts: int, reason: str = ""):
         t["sl"] += 1
         t["gross_loss_r"] += 1.0
         text = f"{emoji} {head} SL hit\nSL: <code>{px(sig['sl'])}</code>\nResult: -1.00R"
+    elif outcome == "TIME":
+        d_ = 1 if sig["dir"] == "BUY" else -1
+        risk_ = abs(sig["entry"] - sig["sl"]) or 1e-9
+        r = round(max(-1.0, min(sig["rr"], (exit_px - sig["entry"]) * d_ / risk_)), 2)
+        sig["r"] = r
+        t["timed"] = t.get("timed", 0) + 1
+        if r > 0:
+            t["gross_win_r"] += r
+        else:
+            t["gross_loss_r"] += -r
+        text = f"{emoji} {head} closed at time limit\nExit: <code>{px(exit_px)}</code>\nResult: {r:+.2f}R"
     else:
         sig["r"] = 0.0
         t["expired"] += 1
         text = f"{emoji} {head} entry expired (never filled)\nEntry: <code>{px(sig['entry'])}</code>\nReason: {html.escape(reason or 'time limit')}"
-    if outcome in ("TP", "SL"):
+    if outcome in ("TP", "SL", "TIME"):
         t["net_r"] = round(t["net_r"] + sig["r"], 3)
-        bump_daily(st, ts, outcome.lower())
+        bump_daily(st, ts, "timed" if outcome == "TIME" else outcome.lower())
         bump_daily(st, ts, "net_r", sig["r"])
         update_bucket(st, sig, outcome, sig["r"])
         if outcome == "SL":   # extra cooldown for the losing direction
@@ -1725,7 +1757,8 @@ def resolve(st: dict, sig: dict, outcome: str, ts: int, reason: str = ""):
     st["history"].append({"id": sig["id"], "profile": sig["profile"], "model": sig["model"], "dir": sig["dir"],
                           "grade": sig["grade"], "regime": sig["regime"], "outcome": outcome, "r": sig["r"],
                           "entry": sig["entry"], "sl": sig["sl"], "tp": sig["tp"], "created": sig["created_iso"],
-                          "resolved": sig["resolved_iso"], "score": sig["score"], "reason": reason})
+                          "resolved": sig["resolved_iso"], "score": sig["score"], "reason": reason,
+                          "session": sig.get("session"), "mode": sig.get("mode"), "parts": sig.get("parts", {})})
     if sig in st["active"]:
         st["active"].remove(sig)
     log.info("SIGNAL %s -> %s (%s) R=%.2f", sig["id"], outcome, reason, sig["r"])
@@ -1763,20 +1796,221 @@ def monitor_signals(st: dict, c5: list, fine, now: int):
             sig["last_candle_t"] = x.t
         if not done and not sig["filled"] and now >= sig["expires_ms"]:
             resolve(st, sig, "EXPIRED", now, "entry not reached before expiry")
+        elif (not done and sig["filled"] and closed and sig["filled_ms"]
+              and now >= sig["filled_ms"] + PROFILES[sig["profile"]]["max_hold_min"] * 60_000):
+            resolve(st, sig, "TIME", now, "max hold time reached", exit_px=closed[-1].c)
     if closed:
         st["monitor"]["last_candle_t"] = max(st["monitor"]["last_candle_t"], closed[-1].t)
+
+
+# =============================================================================
+# 12b. SHADOW TRACKING (paper-trades every candidate that was NOT sent) + CALIBRATION
+# =============================================================================
+def shadow_key(s: dict) -> str:
+    return f"{s['profile']}:{s['model']}:{s['dir']}:{s['event_key']}"
+
+
+def add_shadow(st: dict, s: dict, reason: str, now: int, budget=None, need=None):
+    """Record a candidate that was not sent so its outcome can be measured later (no Telegram)."""
+    sh = st["shadow"]
+    key = shadow_key(s)
+    if now - sh["keys"].get(key, 0) < SHADOW_DEDUP_MS:
+        return
+    if len(sh["open"]) >= SHADOW_MAX_OPEN or (budget is not None and budget[0] <= 0):
+        return
+    if budget is not None:
+        budget[0] -= 1
+    sh["keys"][key] = now
+    first = (now // TF_MS["5m"] + 1) * TF_MS["5m"]
+    o = {"id": f"SH-{iso(now)}-{PROFILE_CODE[s['profile']]}-{s['dir'][0]}{hashlib.sha1(key.encode()).hexdigest()[:4]}",
+         "key": key, "reason": reason, "need": need, "created_ms": now, "created_iso": iso(now),
+         "profile": s["profile"], "model": s["model"], "dir": s["dir"], "entry": s["entry"], "sl": s["sl"],
+         "tp": s["tp"], "rr": s["rr"], "mode": s["mode"], "score": s["score"], "grade": s["grade"],
+         "regime": s["regime"], "session": s["session"], "parts": s.get("parts", {}),
+         "status": "PENDING", "filled": False, "filled_ms": None, "first_monitor_t": first,
+         "last_candle_t": first - TF_MS["5m"],
+         "expires_ms": now + PROFILES[s["profile"]]["pending_expiry_min"] * 60_000}
+    if s["mode"] == "MARKET":
+        o["filled"], o["filled_ms"], o["status"] = True, now, "OPEN"
+    sh["open"].append(o)
+    log.info("SHADOW tracked %s %s %s (%s) score=%.0f", o["id"], s["model"], s["dir"], reason, s["score"])
+
+
+def drop_open_shadow(st: dict, key: str):
+    """A candidate that later became a real signal must not also be paper-tracked."""
+    sh = st["shadow"]
+    sh["keys"][key] = now_ms()
+    sh["open"] = [o for o in sh["open"] if o["key"] != key or o["filled"]]
+
+
+def _finish_shadow(st: dict, o: dict, outcome: str, r: float, ts: int):
+    o.update(status=outcome, outcome=outcome, r=round(r, 2), resolved_ms=ts, resolved_iso=iso(ts))
+    st["shadow"]["closed"].append(o)
+
+
+def monitor_shadow(st: dict, c5: list, now: int):
+    """Same fill / TP / SL / expiry / time-stop rules as real signals, using closed M5 candles only
+    (no 1m replay: a same-candle SL+TP is scored as a loss, so shadow results are conservative)."""
+    closed = [x for x in c5 if x.t + TF_MS["5m"] <= now]
+    keep = []
+    for o in st["shadow"]["open"]:
+        done = None
+        for x in closed:
+            if x.t < o["first_monitor_t"] or x.t <= o["last_candle_t"]:
+                continue
+            if not o["filled"] and x.t >= o["expires_ms"]:
+                done = ("EXPIRED", 0.0, o["expires_ms"])
+                break
+            for kind, ts in eval_candle(o, x, None):
+                if kind == "FILLED":
+                    o["status"], o["filled_ms"] = "OPEN", ts
+                elif kind == "TP":
+                    done = ("TP", o["rr"], ts + TF_MS["5m"] - 1)
+                elif kind == "SL":
+                    done = ("SL", -1.0, ts + TF_MS["5m"] - 1)
+                elif kind == "CANCEL":
+                    done = ("EXPIRED", 0.0, ts)
+                if done:
+                    break
+            if done:
+                break
+            o["last_candle_t"] = x.t
+        if not done:
+            if not o["filled"] and now >= o["expires_ms"]:
+                done = ("EXPIRED", 0.0, now)
+            elif o["filled"] and closed and o["filled_ms"] and \
+                    now >= o["filled_ms"] + PROFILES[o["profile"]]["max_hold_min"] * 60_000:
+                d_ = 1 if o["dir"] == "BUY" else -1
+                risk_ = abs(o["entry"] - o["sl"]) or 1e-9
+                done = ("TIME", max(-1.0, min(o["rr"], (closed[-1].c - o["entry"]) * d_ / risk_)), now)
+        if done:
+            _finish_shadow(st, o, *done)
+        else:
+            keep.append(o)
+    st["shadow"]["open"] = keep
+
+
+SCORE_BANDS = ((0, 60, "<60"), (60, 65, "60-64"), (65, 70, "65-69"), (70, 75, "70-74"), (75, 80, "75-79"),
+               (80, 88, "80-87"), (88, 101, "88+"))
+
+
+def score_band(sc) -> str:
+    return next((lbl for lo, hi, lbl in SCORE_BANDS if lo <= (sc or 0) < hi), "?")
+
+
+def resolved_pool(st: dict) -> list:
+    """All filled & resolved outcomes: real (sent) signals plus paper-tracked candidates."""
+    pool = [dict(h, src="sent") for h in resolved_trades(st)]
+    pool += [dict(o, src="shadow") for o in st["shadow"]["closed"] if o.get("outcome") in ("TP", "SL", "TIME")]
+    return pool
+
+
+def _agg(rows: list):
+    n = len(rows)
+    if not n:
+        return 0, 0.0, 0.0
+    return n, 100 * sum(1 for x in rows if x["r"] > 0) / n, sum(x["r"] for x in rows) / n
+
+
+def _table(pool, keyfn, min_n, order=None):
+    groups = {}
+    for x in pool:
+        k = keyfn(x)
+        if k is not None:
+            groups.setdefault(k, []).append(x)
+    rows = [(k,) + _agg(v) for k, v in groups.items() if len(v) >= min_n]
+    rows.sort(key=order or (lambda r: -r[3]))
+    return rows
+
+
+def _fmt_rows(rows):
+    return [f"{html.escape(str(k))}: n={n} | WR {wr:.0f}% | {ex:+.2f}R" for k, n, wr, ex in rows]
+
+
+def build_calibration(st: dict, full: bool = False, ds: str = "") -> str:
+    """Calibration text. Compact (Telegram, HTML) by default; full=True for the CLI report."""
+    pool = resolved_pool(st)
+    sent = [x for x in pool if x["src"] == "sent"]
+    shad = [x for x in pool if x["src"] == "shadow"]
+    mn = 5 if not full else 3
+    out = [f"<b>{ENGINE_NAME}</b>", "", "📈 <b>Weekly Calibration</b>" + (f" — {ds} (Asia/Manila)" if ds else ""), "",
+           f"Resolved: {len(sent)} sent, {len(shad)} shadow (paper) | open shadow: {len(st['shadow']['open'])}"]
+    out += ["", "<b>Score threshold sweep</b> (sent + shadow, score ≥ T)"]
+    for t in (60, 65, 70, 75, 80, 85):
+        n, wr, ex = _agg([x for x in pool if (x.get("score") or 0) >= t])
+        out.append(f"≥{t}: n={n} | WR {wr:.0f}% | {ex:+.2f}R" if n else f"≥{t}: n=0")
+    band_order = [b[2] for b in SCORE_BANDS]
+    out += ["", "<b>By score band</b>"] + _fmt_rows(
+        _table(pool, lambda x: score_band(x.get("score")), mn, order=lambda r: band_order.index(r[0])))
+    mrows = _table(pool, lambda x: x["model"], mn)
+    top = mrows[:5]
+    out += ["", f"<b>By model</b> (n≥{mn})"] + _fmt_rows(mrows if full else top + [r for r in mrows[-3:] if r not in top])
+    out += ["", "<b>By session</b>"] + _fmt_rows(_table(pool, lambda x: x.get("session"), mn))
+    out += ["", "<b>Why candidates were not sent (shadow only)</b>"] + (
+        _fmt_rows(_table(shad, lambda x: x.get("reason"), mn)) or ["not enough data yet"])
+    if full:
+        for title, fn in (("By profile", lambda x: x["profile"]), ("By regime", lambda x: x["regime"]),
+                          ("By grade", lambda x: x["grade"]), ("By direction", lambda x: x["dir"]),
+                          ("By entry mode", lambda x: x.get("mode"))):
+            out += ["", f"<b>{title}</b>"] + _fmt_rows(_table(pool, fn, mn))
+        out += ["", "<b>Score components: average value, winners vs losers</b> (n≥8 each)"]
+        for k in sorted({k for x in pool for k in (x.get("parts") or {})}):
+            w = [x["parts"][k] for x in pool if x["r"] > 0 and k in (x.get("parts") or {})]
+            l = [x["parts"][k] for x in pool if x["r"] <= 0 and k in (x.get("parts") or {})]
+            if len(w) >= 8 and len(l) >= 8:
+                out.append(f"{k}: winners {sum(w) / len(w):.1f} | losers {sum(l) / len(l):.1f}")
+        exp = sum(1 for o in st["shadow"]["closed"] if o.get("outcome") == "EXPIRED")
+        out += ["", f"Unfilled/expired shadow candidates: {exp}",
+                "Note: shadow results use closed M5 candles only (same-candle SL+TP counts as a loss) and ignore fees/spread."]
+    elif len(pool) < 30:
+        out += ["", "Small sample - treat as directional only."]
+    text = "\n".join(out)
+    return text if full else text[:3900]
+
+
+def maybe_weekly_report(st: dict, now: int):
+    if not WEEKLY_REPORT:
+        return
+    hh, mm = (int(x) for x in SUMMARY_TIME_MNL.split(":"))
+    nm = datetime.fromtimestamp(now / 1000, TZ_MNL)
+    sunday = nm.date() - timedelta(days=(nm.weekday() + 1) % 7)       # most recent Sunday (Mon=0)
+    at = datetime.combine(sunday, dtime(hh, mm), TZ_MNL) + timedelta(minutes=5)
+    ds = sunday.isoformat()
+    if nm < at or nm - at > timedelta(hours=36) or st["last_report_date"] >= ds:
+        return
+    if len(resolved_pool(st)) < 10:
+        return
+    enqueue(st, f"REPORT:{ds}", "report", build_calibration(st, False, ds))
+    st["last_report_date"] = ds
 
 
 # =============================================================================
 # 13. PERFORMANCE, ADAPTATION, CIRCUIT BREAKER, SUMMARY
 # =============================================================================
 def resolved_trades(st: dict) -> list:
-    return [h for h in st["history"] if h["outcome"] in ("TP", "SL")]
+    return [h for h in st["history"] if h["outcome"] in ("TP", "SL", "TIME")]
 
 
 def update_adaptive(st: dict):
-    """Gradual, bounded, raise-only threshold offsets driven by resolved GOLD trades."""
+    """Gradual, bounded, raise-only threshold offsets driven by resolved GOLD trades.
+
+    A bucket is only re-evaluated when it has NEW resolved trades since its last evaluation, and
+    raised offsets relax by 1 point per day so a blocked model/profile/regime can be re-tested."""
     ad = st["adaptive"]
+    ad.setdefault("seen", {})
+    ad.setdefault("stamp", {})
+    now = now_ms()
+    for k in list(ad["offsets"]):                      # time decay (works even without new trades)
+        if ad["offsets"][k] > 0 and now - ad["stamp"].get(k, now) >= ADAPT_DECAY_MS:
+            old = ad["offsets"][k]
+            ad["offsets"][k] = old - 1
+            ad["stamp"][k] = now
+            ad["history"].append({"ts": iso(now), "key": k, "from": old, "to": old - 1, "n": 0,
+                                  "expectancy_r": None, "why": "time decay"})
+            log.info("Adaptive: %s offset %s -> %s (time decay)", k, old, old - 1)
+        if ad["offsets"][k] <= 0:
+            ad["offsets"].pop(k, None)
+            ad["stamp"].pop(k, None)
     rt = resolved_trades(st)
     if len(rt) <= ad["adapt_n"]:
         return
@@ -1784,16 +2018,21 @@ def update_adaptive(st: dict):
     mins = {"profile": 20, "model": 12, "regime": 15}
     for fam, field in (("profile", "profile"), ("model", "model"), ("regime", "regime")):
         for key in {h[field] for h in rt}:
-            sub = [h for h in rt if h[field] == key][-30:]
+            all_k = [h for h in rt if h[field] == key]
+            k = f"{fam}:{key}"
+            if len(all_k) == ad["seen"].get(k):        # no new trades in this bucket -> nothing to learn
+                continue
+            sub = all_k[-30:]
             if len(sub) < mins[fam]:
                 continue
+            ad["seen"][k] = len(all_k)
             exp = sum(h["r"] for h in sub) / len(sub)
-            k = f"{fam}:{key}"
             cur = ad["offsets"].get(k, 0)
             new = min(8, cur + 2) if exp < -0.2 else max(0, cur - 1) if exp > 0 else cur
             if new != cur:
                 ad["offsets"][k] = new
-                ad["history"].append({"ts": iso(now_ms()), "key": k, "from": cur, "to": new, "n": len(sub),
+                ad["stamp"][k] = now
+                ad["history"].append({"ts": iso(now), "key": k, "from": cur, "to": new, "n": len(sub),
                                       "expectancy_r": round(exp, 3)})
                 log.info("Adaptive: %s offset %s -> %s (n=%d, expectancy %.2fR)", k, cur, new, len(sub), exp)
 
@@ -1838,18 +2077,23 @@ def build_summary(st: dict, ds: str) -> str:
     pf = f"{t['gross_win_r'] / t['gross_loss_r']:.2f}" if t["gross_loss_r"] > 0 else "N/A"
     pend = sum(1 for s in st["active"] if s["status"] == "PENDING")
     opn = sum(1 for s in st["active"] if s["status"] == "OPEN")
+    d_timed, t_timed = int(d.get("timed", 0)), int(t.get("timed", 0))
     lines = [f"<b>{ENGINE_NAME}</b>", "",
              f"📊 <b>GOLD Daily Summary</b> — {ds} (Asia/Manila)", "",
              "<b>Daily Performance</b>",
              f"Signals generated: {d.get('generated', 0)}", f"Filled entries: {d.get('filled', 0)}",
-             f"TP hits: {dw}", f"SL hits: {dl}", f"Expired (unfilled): {d.get('expired', 0)}",
-             f"Wins / Losses: {dw} / {dl}", f"Win rate: {wl_rate(dw, dl)}",
-             f"Net realized R: {d.get('net_r', 0.0):+.2f}R", "",
-             "<b>Overall Performance</b>",
-             f"Total signals: {t['generated']}", f"Wins / Losses: {t['tp']} / {t['sl']}",
-             f"Win rate: {wl_rate(t['tp'], t['sl'])}", f"Expired (unfilled): {t['expired']}",
-             f"Net realized R: {t['net_r']:+.2f}R", f"Profit factor: {pf}",
-             f"Active signals: {pend + opn} (pending {pend}, open {opn})"]
+             f"TP hits: {dw}", f"SL hits: {dl}", f"Expired (unfilled): {d.get('expired', 0)}"]
+    if d_timed:
+        lines.append(f"Time-stopped: {d_timed}")
+    lines += [f"Wins / Losses: {dw} / {dl}", f"Win rate: {wl_rate(dw, dl)}",
+              f"Net realized R: {d.get('net_r', 0.0):+.2f}R", "",
+              "<b>Overall Performance</b>",
+              f"Total signals: {t['generated']}", f"Wins / Losses: {t['tp']} / {t['sl']}",
+              f"Win rate: {wl_rate(t['tp'], t['sl'])}", f"Expired (unfilled): {t['expired']}"]
+    if t_timed:
+        lines.append(f"Time-stopped: {t_timed}")
+    lines += [f"Net realized R: {t['net_r']:+.2f}R", f"Profit factor: {pf}",
+              f"Active signals: {pend + opn} (pending {pend}, open {opn})"]
     if time.time() * 1000 < st["breaker"]["until_ms"]:
         lines.append(f"⚠️ Circuit breaker active: {html.escape(st['breaker']['reason'])}")
     return "\n".join(lines)
@@ -1908,8 +2152,9 @@ def run_scan(st: dict, now: int):
     D_raw, errs = {}, []
     act = [s for s in st["active"] if s["delivered"]]
     m5_count = TF_FETCH["5m"]
-    if act:
-        oldest = min(s["last_candle_t"] for s in act)
+    tracked = [s["last_candle_t"] for s in act] + [o["last_candle_t"] for o in st["shadow"]["open"]]
+    if tracked:
+        oldest = min(tracked)
         m5_count = min(4900, max(m5_count, int((now - oldest) / TF_MS["5m"]) + 6))
     for tf in ("5m", "15m", "1h", "4h", "1d"):
         try:
@@ -1938,6 +2183,8 @@ def run_scan(st: dict, now: int):
             monitor_signals(st, c5, fine, now)
         else:
             log.error("No M5 data - active signals cannot be monitored this scan.")
+    if c5 and st["shadow"]["open"]:
+        monitor_shadow(st, c5, now)
     price_now = None
     prices = None
     try:
@@ -1984,6 +2231,7 @@ def run_scan(st: dict, now: int):
              f"{prices['spread']:.2f}" if prices["spread"] is not None else "n/a")
 
     qualified = []
+    shadow_budget = [SHADOW_MAX_PER_SCAN]
     for pname, cfg in PROFILES.items():
         if not cfg["enabled"]:
             continue
@@ -1997,10 +2245,15 @@ def run_scan(st: dict, now: int):
             need = required_score(st["adaptive"], pname, s["model"], regime)
             if s["score"] < need:
                 log.info("[%s] %s %s rejected: score %.0f < %.0f", pname, s["model"], s["dir"], s["score"], need)
+                add_shadow(st, s, "score", now, shadow_budget, need)
                 continue
             good.append(s)
         if good:
             best = max(good, key=lambda s: (s["score"], s["rr"]))
+            for s in good:
+                if s is not best:
+                    add_shadow(st, s, "not_best", now, shadow_budget,
+                               required_score(st["adaptive"], pname, s["model"], regime))
             log.info("[%s] QUALIFIED %s %s score=%.0f (%s) RR=%.2f %s | %s", pname, best["model"], best["dir"],
                      best["score"], best["grade"], best["rr"], best["mode"], "; ".join(best["notes"]))
             qualified.append(best)
@@ -2011,11 +2264,17 @@ def run_scan(st: dict, now: int):
     sent = 0
     for s in sorted(qualified, key=lambda s: (-s["score"], -s["rr"])):
         if sent >= MAX_NEW_PER_SCAN:
-            break
+            add_shadow(st, s, "scan_cap", now, shadow_budget)
+            continue
         why = guards(st, s, prices, now)
         if why:
             log.info("[%s] %s %s blocked: %s", s["profile"], s["model"], s["dir"], why)
+            # duplicates of an already-sent setup are not paper-tracked (they would double count it)
+            if not why.startswith(("same liquidity", "duplicate zone", "overlaps")):
+                add_shadow(st, s, "guard:" + ("cooldown" if why.startswith("cooldown") else why.split(" signal")[0]),
+                           now, shadow_budget)
             continue
+        drop_open_shadow(st, shadow_key(s))
         sig = create_signal(s, now)
         st["active"].append(sig)
         enqueue(st, f"SIG:{sig['id']}", "signal", fmt_signal(sig), sig["id"], ttl=SIGNAL_DELIVERY_TTL_MS)
@@ -2027,6 +2286,10 @@ def run_scan(st: dict, now: int):
 
 
 def main() -> int:
+    if "--report" in sys.argv:        # offline: python midas_ict_engine.py --report  (no Telegram, no network)
+        txt = build_calibration(load_state(), full=True)
+        print(txt.replace("<b>", "").replace("</b>", ""))
+        return 0
     setup_logging()
     lock = RunLock()
     if not lock.acquire():
@@ -2040,6 +2303,7 @@ def main() -> int:
         run_scan(st, now)
         st["scan"]["last_ok_ms"] = now_ms()
         maybe_summary(st, now_ms())
+        maybe_weekly_report(st, now_ms())
         flush_outbox(st, None, now_ms())
     except Exception as e:
         log.error("Unexpected scan error: %s", scrub(e))
