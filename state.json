@@ -3,7 +3,9 @@
  "adaptive": {
   "adapt_n": 1,
   "history": [],
-  "offsets": {}
+  "offsets": {},
+  "seen": {},
+  "stamp": {}
  },
  "breaker": {
   "reason": "",
@@ -117,6 +119,7 @@
    "tp": 3747.35
   }
  ],
+ "last_report_date": "",
  "last_summary_date": "2026-12-08",
  "monitor": {
   "last_candle_t": 1796737800000
@@ -148,9 +151,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796754033247,
-  "last_scan_ms": 1796754030728,
-  "runs": 288
+  "last_ok_ms": 1796754322999,
+  "last_scan_ms": 1796754320303,
+  "runs": 289
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
@@ -161,6 +164,11 @@
   "SIG:20261208-1230-SC-S8312": 1796733033260,
   "SIG:20261208-1255-SC-S6558": 1796734521067,
   "SUMMARY:2026-12-08": 1796743845716
+ },
+ "shadow": {
+  "closed": [],
+  "keys": {},
+  "open": []
  },
  "telegram": {
   "last_failure": "",
