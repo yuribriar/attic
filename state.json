@@ -1,43 +1,5 @@
 {
- "active": [
-  {
-   "atr_stf": 6.008,
-   "created_iso": "2026-12-08T12:55:21Z",
-   "created_ms": 1796734521067,
-   "delivered": true,
-   "dir": "SELL",
-   "entry": 3778.85,
-   "event_key": "S:3785:83181",
-   "expires_ms": 1796738121067,
-   "filled": false,
-   "filled_ms": null,
-   "first_monitor_t": 1796734800000,
-   "grade": "B",
-   "id": "20261208-1255-SC-S6558",
-   "last_candle_t": 1796737500000,
-   "mode": "LIMIT",
-   "model": "LIQ_SWEEP_MSS_FVG",
-   "notes": [
-    "HTF aligned",
-    "ISW internal sweep @ 3785.40",
-    "BOS with displacement 1.2xATR",
-    "inducement taken",
-    "zone FVG",
-    "entry refined to 5m FVG"
-   ],
-   "profile": "SCALP",
-   "regime": "TRENDING",
-   "risk": 9.05,
-   "rr": 3.48,
-   "score": 76.0,
-   "session": "NY Kill Zone",
-   "sl": 3787.9,
-   "status": "PENDING",
-   "target": "PDL@3747.00",
-   "tg_msg_id": 11369,
-   "tp": 3747.35
-  }
- ],
+ "active": [],
  "adaptive": {
   "adapt_n": 1,
   "history": [],
@@ -91,7 +53,7 @@
  "created": "2026-12-07T18:13:59Z",
  "daily": {
   "2026-12-08": {
-   "expired": 1,
+   "expired": 2,
    "filled": 1,
    "generated": 3,
    "net_r": -1.0,
@@ -136,11 +98,28 @@
    "score": 72.0,
    "sl": 3789.5,
    "tp": 3768.53
+  },
+  {
+   "created": "2026-12-08T12:55:21Z",
+   "dir": "SELL",
+   "entry": 3778.85,
+   "grade": "B",
+   "id": "20261208-1255-SC-S6558",
+   "model": "LIQ_SWEEP_MSS_FVG",
+   "outcome": "EXPIRED",
+   "profile": "SCALP",
+   "r": 0.0,
+   "reason": "entry not reached before expiry",
+   "regime": "TRENDING",
+   "resolved": "2026-12-08T13:55:21Z",
+   "score": 76.0,
+   "sl": 3787.9,
+   "tp": 3747.35
   }
  ],
  "last_summary_date": "",
  "monitor": {
-  "last_candle_t": 1796737500000
+  "last_candle_t": 1796737800000
  },
  "msg_ids": {
   "20261208-0115-SC-Sccd8": 11354,
@@ -169,14 +148,15 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796737835942,
-  "last_scan_ms": 1796737833551,
-  "runs": 234
+  "last_ok_ms": 1796738124606,
+  "last_scan_ms": 1796738121153,
+  "runs": 235
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
   "20261208-0115-SC-Sccd8:SL": 1796697324583,
   "20261208-1230-SC-S8312:EXPIRED": 1796734226434,
+  "20261208-1255-SC-S6558:EXPIRED": 1796738121153,
   "SIG:20261208-0115-SC-Sccd8": 1796692524272,
   "SIG:20261208-1230-SC-S8312": 1796733033260,
   "SIG:20261208-1255-SC-S6558": 1796734521067
@@ -184,11 +164,11 @@
  "telegram": {
   "last_failure": "",
   "last_signal_ok": "2026-12-08T12:55:21Z",
-  "last_status_ok": "2026-12-08T12:50:26Z",
+  "last_status_ok": "2026-12-08T13:55:21Z",
   "last_summary_ok": ""
  },
  "totals": {
-  "expired": 1,
+  "expired": 2,
   "filled": 1,
   "generated": 3,
   "gross_loss_r": 1.0,
