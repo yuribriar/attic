@@ -52,6 +52,7 @@ HTTP_TIMEOUT = 15
 HTTP_RETRIES = 4
 MIN_REQ_INTERVAL = 0.12          # seconds between Hyperliquid requests
 USER_AGENT = "midas-ict-engine/1.0"
+ENGINE_NAME = "MIDAS ICT Engine"   # shown at the top of new-signal and daily-summary messages
 
 STATE_PATH = Path(os.environ.get("STATE_FILE", "state.json"))
 
@@ -532,7 +533,8 @@ def tg_send(text: str, reply_to=None):
 
 def fmt_signal(sig: dict) -> str:
     # <code> makes every price tap-to-copy on its own in Telegram.
-    return (f"GOLD {sig['dir']}\n\n"
+    return (f"<b>{ENGINE_NAME}</b>\n\n"
+            f"GOLD {sig['dir']}\n\n"
             f"Entry: <code>{px(sig['entry'])}</code>\n"
             f"TP: <code>{px(sig['tp'])}</code>\n"
             f"SL: <code>{px(sig['sl'])}</code>")
@@ -1836,7 +1838,8 @@ def build_summary(st: dict, ds: str) -> str:
     pf = f"{t['gross_win_r'] / t['gross_loss_r']:.2f}" if t["gross_loss_r"] > 0 else "N/A"
     pend = sum(1 for s in st["active"] if s["status"] == "PENDING")
     opn = sum(1 for s in st["active"] if s["status"] == "OPEN")
-    lines = [f"📊 <b>GOLD Daily Summary</b> — {ds} (Asia/Manila)", "",
+    lines = [f"<b>{ENGINE_NAME}</b>", "",
+             f"📊 <b>GOLD Daily Summary</b> — {ds} (Asia/Manila)", "",
              "<b>Daily Performance</b>",
              f"Signals generated: {d.get('generated', 0)}", f"Filled entries: {d.get('filled', 0)}",
              f"TP hits: {dw}", f"SL hits: {dl}", f"Expired (unfilled): {d.get('expired', 0)}",
