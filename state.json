@@ -32,9 +32,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1796689839799,
-  "last_scan_ms": 1796689837810,
-  "runs": 74
+  "last_ok_ms": 1796690124830,
+  "last_scan_ms": 1796690122233,
+  "runs": 75
  },
  "sent_keys": {},
  "telegram": {
