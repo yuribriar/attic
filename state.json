@@ -140,7 +140,7 @@
  ],
  "last_summary_date": "",
  "monitor": {
-  "last_candle_t": 1796733900000
+  "last_candle_t": 1796734500000
  },
  "msg_ids": {
   "20261208-0115-SC-Sccd8": 11354,
@@ -169,9 +169,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796734524162,
-  "last_scan_ms": 1796734521067,
-  "runs": 223
+  "last_ok_ms": 1796734846003,
+  "last_scan_ms": 1796734843509,
+  "runs": 224
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
