@@ -1,43 +1,7 @@
 {
- "active": [
-  {
-   "atr_stf": 7.047,
-   "created_iso": "2026-12-08T01:15:24Z",
-   "created_ms": 1796692524272,
-   "delivered": true,
-   "dir": "SELL",
-   "entry": 3784.85,
-   "event_key": "S:3789:83179",
-   "expires_ms": 1796696124272,
-   "filled": true,
-   "filled_ms": 1796692800000,
-   "first_monitor_t": 1796692800000,
-   "grade": "B",
-   "id": "20261208-0115-SC-Sccd8",
-   "last_candle_t": 1796696700000,
-   "mode": "LIMIT",
-   "model": "LIQ_SWEEP_MSS_FVG",
-   "notes": [
-    "HTF aligned",
-    "NY_H external sweep @ 3788.60",
-    "MSS with displacement 3.1xATR",
-    "zone FVG"
-   ],
-   "profile": "SCALP",
-   "regime": "TRENDING",
-   "risk": 11.96,
-   "rr": 2.24,
-   "score": 74.0,
-   "session": "Asian",
-   "sl": 3796.81,
-   "status": "OPEN",
-   "target": "ISW@3757.70",
-   "tg_msg_id": 11354,
-   "tp": 3758.11
-  }
- ],
+ "active": [],
  "adaptive": {
-  "adapt_n": 0,
+  "adapt_n": 1,
   "history": [],
   "offsets": {}
  },
@@ -47,14 +11,44 @@
   "until_ms": 0
  },
  "buckets": {
-  "direction": {},
-  "grade": {},
-  "model": {},
-  "profile": {},
-  "regime": {}
+  "direction": {
+   "SELL": {
+    "l": 1,
+    "r": -1.0,
+    "w": 0
+   }
+  },
+  "grade": {
+   "B": {
+    "l": 1,
+    "r": -1.0,
+    "w": 0
+   }
+  },
+  "model": {
+   "LIQ_SWEEP_MSS_FVG": {
+    "l": 1,
+    "r": -1.0,
+    "w": 0
+   }
+  },
+  "profile": {
+   "SCALP": {
+    "l": 1,
+    "r": -1.0,
+    "w": 0
+   }
+  },
+  "regime": {
+   "TRENDING": {
+    "l": 1,
+    "r": -1.0,
+    "w": 0
+   }
+  }
  },
  "cooldowns": {
-  "SCALP:SELL": 1796693724272
+  "SCALP:SELL": 1796699699999
  },
  "created": "2026-12-07T18:13:59Z",
  "daily": {
@@ -62,18 +56,36 @@
    "expired": 0,
    "filled": 1,
    "generated": 1,
-   "net_r": 0.0,
-   "sl": 0,
+   "net_r": -1.0,
+   "sl": 1,
    "tp": 0
   }
  },
  "health": {
   "last_alert_ms": 0
  },
- "history": [],
+ "history": [
+  {
+   "created": "2026-12-08T01:15:24Z",
+   "dir": "SELL",
+   "entry": 3784.85,
+   "grade": "B",
+   "id": "20261208-0115-SC-Sccd8",
+   "model": "LIQ_SWEEP_MSS_FVG",
+   "outcome": "SL",
+   "profile": "SCALP",
+   "r": -1.0,
+   "reason": "confirmed on closed candle",
+   "regime": "TRENDING",
+   "resolved": "2026-12-08T02:34:59Z",
+   "score": 74.0,
+   "sl": 3796.81,
+   "tp": 3758.11
+  }
+ ],
  "last_summary_date": "",
  "monitor": {
-  "last_candle_t": 1796696700000
+  "last_candle_t": 1796697000000
  },
  "msg_ids": {
   "20261208-0115-SC-Sccd8": 11354
@@ -88,28 +100,29 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796697037963,
-  "last_scan_ms": 1796697035563,
-  "runs": 98
+  "last_ok_ms": 1796697328030,
+  "last_scan_ms": 1796697324583,
+  "runs": 99
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
+  "20261208-0115-SC-Sccd8:SL": 1796697324583,
   "SIG:20261208-0115-SC-Sccd8": 1796692524272
  },
  "telegram": {
   "last_failure": "",
   "last_signal_ok": "2026-12-08T01:15:24Z",
-  "last_status_ok": "2026-12-08T01:25:33Z",
+  "last_status_ok": "2026-12-08T02:35:24Z",
   "last_summary_ok": ""
  },
  "totals": {
   "expired": 0,
   "filled": 1,
   "generated": 1,
-  "gross_loss_r": 0.0,
+  "gross_loss_r": 1.0,
   "gross_win_r": 0.0,
-  "net_r": 0.0,
-  "sl": 0,
+  "net_r": -1.0,
+  "sl": 1,
   "tp": 0
  },
  "version": 1
