@@ -1,5 +1,41 @@
 {
- "active": [],
+ "active": [
+  {
+   "atr_stf": 7.047,
+   "created_iso": "2026-12-08T01:15:24Z",
+   "created_ms": 1796692524272,
+   "delivered": true,
+   "dir": "SELL",
+   "entry": 3784.85,
+   "event_key": "S:3789:83179",
+   "expires_ms": 1796696124272,
+   "filled": false,
+   "filled_ms": null,
+   "first_monitor_t": 1796692800000,
+   "grade": "B",
+   "id": "20261208-0115-SC-Sccd8",
+   "last_candle_t": 1796692500000,
+   "mode": "LIMIT",
+   "model": "LIQ_SWEEP_MSS_FVG",
+   "notes": [
+    "HTF aligned",
+    "NY_H external sweep @ 3788.60",
+    "MSS with displacement 3.1xATR",
+    "zone FVG"
+   ],
+   "profile": "SCALP",
+   "regime": "TRENDING",
+   "risk": 11.96,
+   "rr": 2.24,
+   "score": 74.0,
+   "session": "Asian",
+   "sl": 3796.81,
+   "status": "PENDING",
+   "target": "ISW@3757.70",
+   "tg_msg_id": 11354,
+   "tp": 3758.11
+  }
+ ],
  "adaptive": {
   "adapt_n": 0,
   "history": [],
@@ -17,9 +53,20 @@
   "profile": {},
   "regime": {}
  },
- "cooldowns": {},
+ "cooldowns": {
+  "SCALP:SELL": 1796693724272
+ },
  "created": "2026-12-07T18:13:59Z",
- "daily": {},
+ "daily": {
+  "2026-12-08": {
+   "expired": 0,
+   "filled": 0,
+   "generated": 1,
+   "net_r": 0.0,
+   "sl": 0,
+   "tp": 0
+  }
+ },
  "health": {
   "last_alert_ms": 0
  },
@@ -28,25 +75,36 @@
  "monitor": {
   "last_candle_t": 0
  },
- "msg_ids": {},
- "outbox": [],
- "recent": [],
- "scan": {
-  "last_ok_ms": 1796692226778,
-  "last_scan_ms": 1796692224852,
-  "runs": 82
+ "msg_ids": {
+  "20261208-0115-SC-Sccd8": 11354
  },
- "sent_keys": {},
+ "outbox": [],
+ "recent": [
+  {
+   "d": "SELL",
+   "e": 3784.85,
+   "k": "S:3789:83179",
+   "ts": 1796692524272
+  }
+ ],
+ "scan": {
+  "last_ok_ms": 1796692528039,
+  "last_scan_ms": 1796692524272,
+  "runs": 83
+ },
+ "sent_keys": {
+  "SIG:20261208-0115-SC-Sccd8": 1796692524272
+ },
  "telegram": {
   "last_failure": "",
-  "last_signal_ok": "",
+  "last_signal_ok": "2026-12-08T01:15:24Z",
   "last_status_ok": "",
   "last_summary_ok": ""
  },
  "totals": {
   "expired": 0,
   "filled": 0,
-  "generated": 0,
+  "generated": 1,
   "gross_loss_r": 0.0,
   "gross_win_r": 0.0,
   "net_r": 0.0,
