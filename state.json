@@ -14,7 +14,7 @@
    "first_monitor_t": 1796692800000,
    "grade": "B",
    "id": "20261208-0115-SC-Sccd8",
-   "last_candle_t": 1796693100000,
+   "last_candle_t": 1796693400000,
    "mode": "LIMIT",
    "model": "LIQ_SWEEP_MSS_FVG",
    "notes": [
@@ -73,7 +73,7 @@
  "history": [],
  "last_summary_date": "",
  "monitor": {
-  "last_candle_t": 1796693100000
+  "last_candle_t": 1796693400000
  },
  "msg_ids": {
   "20261208-0115-SC-Sccd8": 11354
@@ -88,9 +88,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796693433613,
-  "last_scan_ms": 1796693431145,
-  "runs": 86
+  "last_ok_ms": 1796693724721,
+  "last_scan_ms": 1796693721497,
+  "runs": 87
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
