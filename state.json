@@ -1,5 +1,40 @@
 {
- "active": [],
+ "active": [
+  {
+   "atr_stf": 6.016,
+   "created_iso": "2026-12-08T12:30:33Z",
+   "created_ms": 1796733033260,
+   "delivered": true,
+   "dir": "SELL",
+   "entry": 3783.24,
+   "event_key": "S:3788:83181",
+   "expires_ms": 1796736633260,
+   "filled": false,
+   "filled_ms": null,
+   "first_monitor_t": 1796733300000,
+   "grade": "B",
+   "id": "20261208-1230-SC-S8312",
+   "last_candle_t": 1796733000000,
+   "mode": "LIMIT",
+   "model": "OPTIMAL_TRADE_ENTRY",
+   "notes": [
+    "HTF aligned",
+    "BOS leg 16.8 pts",
+    "OTE 0.705 + POI overlap"
+   ],
+   "profile": "SCALP",
+   "regime": "TRENDING",
+   "risk": 6.26,
+   "rr": 2.35,
+   "score": 72.0,
+   "session": "NY Kill Zone",
+   "sl": 3789.5,
+   "status": "PENDING",
+   "target": "XSW@3768.20",
+   "tg_msg_id": 11366,
+   "tp": 3768.53
+  }
+ ],
  "adaptive": {
   "adapt_n": 1,
   "history": [],
@@ -48,14 +83,14 @@
   }
  },
  "cooldowns": {
-  "SCALP:SELL": 1796699699999
+  "SCALP:SELL": 1796734233260
  },
  "created": "2026-12-07T18:13:59Z",
  "daily": {
   "2026-12-08": {
    "expired": 0,
    "filled": 1,
-   "generated": 1,
+   "generated": 2,
    "net_r": -1.0,
    "sl": 1,
    "tp": 0
@@ -88,7 +123,8 @@
   "last_candle_t": 1796697000000
  },
  "msg_ids": {
-  "20261208-0115-SC-Sccd8": 11354
+  "20261208-0115-SC-Sccd8": 11354,
+  "20261208-1230-SC-S8312": 11366
  },
  "outbox": [],
  "recent": [
@@ -97,28 +133,35 @@
    "e": 3784.85,
    "k": "S:3789:83179",
    "ts": 1796692524272
+  },
+  {
+   "d": "SELL",
+   "e": 3783.24,
+   "k": "S:3788:83181",
+   "ts": 1796733033260
   }
  ],
  "scan": {
-  "last_ok_ms": 1796732723420,
-  "last_scan_ms": 1796732720771,
-  "runs": 217
+  "last_ok_ms": 1796733037164,
+  "last_scan_ms": 1796733033260,
+  "runs": 218
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
   "20261208-0115-SC-Sccd8:SL": 1796697324583,
-  "SIG:20261208-0115-SC-Sccd8": 1796692524272
+  "SIG:20261208-0115-SC-Sccd8": 1796692524272,
+  "SIG:20261208-1230-SC-S8312": 1796733033260
  },
  "telegram": {
   "last_failure": "",
-  "last_signal_ok": "2026-12-08T01:15:24Z",
+  "last_signal_ok": "2026-12-08T12:30:33Z",
   "last_status_ok": "2026-12-08T02:35:24Z",
   "last_summary_ok": ""
  },
  "totals": {
   "expired": 0,
   "filled": 1,
-  "generated": 1,
+  "generated": 2,
   "gross_loss_r": 1.0,
   "gross_win_r": 0.0,
   "net_r": -1.0,
