@@ -54,6 +54,17 @@ except ImportError:  # pragma: no cover
 #            Candidates with cost_r > MAX_COST_R are not sent (paper-tracked as "gate:cost").
 #      (#6) Volatility-spike guard and optional news blackout calendar (blackouts.json).
 #            Blocked signals are paper-tracked as "gate:volatility" / "gate:blackout".
+#      (#7) Market-closed / illiquid windows (New York time, DST safe): daily break, weekend and a quiet period
+#            after each reopen. Only NEW signals are gated (open ones keep being monitored); blocked candidates are
+#            paper-tracked as "gate:hours". Diagnostic: python midas_ict_engine.py --diagnose-hours
+#      (#8) Regime-aware model selection (REGIME_MODEL_RULES): per regime/model "ok" | "penalty" | "block".
+#            Mismatches are paper-tracked as "gate:regime". The mapping is a HYPOTHESIS to be validated by shadow data.
+#      (#9) Structure-noise A/B test, SHADOW ONLY: analyze(c, tf, n_int, mss_disp_min) is parameterised and VARIANTS
+#            B/C/D are re-run each scan on the same candles; their candidates are paper-tracked as "variant:<name>"
+#            and never sent. Calibration gets a "By variant" table (live vs B/C/D). Live defaults are unchanged.
+#      (#10) New-signal message now names the order type ("GOLD BUY LIMIT" / "GOLD SELL MARKET") and adds one line:
+#            "Expires: HH:MM (Asia/Manila)" for LIMIT, "Skip if price above/below: X" for MARKET. MARKET_AS_LIMIT (default
+#            off) converts MARKET setups to a limit at the retest price, else paper-tracks them as "gate:market".
 VERSION = "1.3.0"
 HL_URL = "https://api.hyperliquid.xyz/info"
 HL_DEX = "xyz"
@@ -115,6 +126,57 @@ BLACKOUT_PATH = Path(os.environ.get("MIDAS_BLACKOUTS") or STATE_PATH.with_name("
 BLACKOUT_DEFAULT_BEFORE_MIN = 30  # used when an entry omits before_min / after_min
 BLACKOUT_DEFAULT_AFTER_MIN = 30
 BLACKOUT_CANCEL_PENDING = False   # also cancel unfilled LIMITs (needs PENDING_CANCEL_ENABLED)
+
+# --- #7 market-closed / illiquid windows (New York wall-clock, DST safe) ---
+# These defaults are a HYPOTHESIS (CME-style metals break/weekend). Verify with: python midas_ict_engine.py --diagnose-hours
+# Only NEW signal generation is gated; open signals/shadows are still monitored. Gated candidates -> shadow "gate:hours".
+MARKET_HOURS_GATE = True
+# One rule per dict: days = weekdays (Mon=0 .. Sun=6) on which the window STARTS; start/end = "HH:MM" New York time;
+# end_day_offset = days after the start day on which it ends (weekend: starts Fri 17:00, ends Sun 18:00 => 2).
+NO_SIGNAL_WINDOWS_NY = (
+    dict(label="daily_break", days=(0, 1, 2, 3), start="17:00", end="18:00", end_day_offset=0),   # Mon-Thu break
+    dict(label="weekend", days=(4,), start="17:00", end="18:00", end_day_offset=2),               # Fri 17:00 -> Sun 18:00
+)
+REOPEN_QUIET_MIN = 30            # also no new signals for this long after every reopen (0 = off)
+DIAG_HOURS_DAYS = 14             # --diagnose-hours: days of 5m candles to pull
+
+# --- #8 regime-aware model selection ---
+# !! The mapping below is a HYPOTHESIS, not a finding. It exists so shadow data can confirm or refute it:
+# every candidate it penalises/blocks is paper-tracked as "gate:regime" (see the calibration "By gate / variant" and
+# "Regime x model" tables). Change the mapping only after those tables show a consistent edge.
+# Modes: "ok" = no change | "penalty" = needs REGIME_PENALTY extra score (applied per REGIME_GATE_MODE) | "block" = never sent.
+REGIME_GATE = True               # master toggle
+REGIME_GATE_MODE = "penalty"     # how "penalty" rules act: "penalty" = add REGIME_PENALTY to the required score;
+                                 # "block" = treat every "penalty" rule as a hard block. Explicit "block" rules always block.
+REGIME_PENALTY = 8               # extra score points required when a "penalty" rule applies (on top of the adaptive offsets)
+_ALL_MODELS = ("SILVER_BULLET", "ICT_2022", "JUDAS_SWING", "TURTLE_SOUP", "MARKET_MAKER_MODEL", "POWER_OF_THREE",
+               "LIQ_SWEEP_MSS_FVG", "BREAKER_BLOCK", "UNICORN", "FVG_CONTINUATION", "OPTIMAL_TRADE_ENTRY")
+REGIME_MODEL_RULES = {
+    "TRENDING": {**{m: "ok" for m in _ALL_MODELS}, "TURTLE_SOUP": "penalty", "JUDAS_SWING": "penalty"},
+    "RANGING": {**{m: "ok" for m in _ALL_MODELS}, "FVG_CONTINUATION": "block"},
+    "VOLATILE": {m: "penalty" for m in _ALL_MODELS},
+}                                # a regime/model missing here (e.g. regime "UNKNOWN") counts as "ok"
+
+# --- #10 market vs limit ---
+MARKET_SKIP_ATR = 0.35           # MARKET is only actionable within this x ATR(stf) of entry (signal_actionable + the "Skip if" line)
+MARKET_AS_LIMIT = False          # True: turn MARKET setups into a LIMIT at the refined retest price (zone CE / refined entry),
+                                 # provided it still satisfies the limit distance rules; otherwise paper-track as "gate:market"
+SIGNAL_TIME_FMT = "%H:%M"        # time format of the "Expires:" line (shown in Asia/Manila)
+
+# --- #9 structure-noise A/B test (SHADOW ONLY - variants are never sent to Telegram) ---
+# n_int = internal swing fractal size (live: N_INT). mss_disp_min = minimum displacement (body/ATR) of the candle that
+# confirms the MSS/BOS after a sweep in the reversal models (live: DISP_ATR). A value <= DISP_ATR changes nothing, because
+# the live structure scan already requires DISP_ATR; variants can only be stricter on this axis.
+# Promote a variant to live only after the "By variant" calibration table shows a consistent edge over live.
+SHADOW_VARIANTS = True           # master toggle (False = no extra analysis, no variant shadows)
+VARIANTS = {
+    "B": {"n_int": 3, "mss_disp_min": 1.0},
+    "C": {"n_int": 2, "mss_disp_min": 1.3},
+    "D": {"n_int": 3, "mss_disp_min": 1.3},
+}
+SHADOW_VARIANT_MAX_PER_SCAN = 2  # new variant shadows per variant per scan (best score first, at most one per profile)
+SHADOW_VARIANT_MAX_OPEN = 20     # open variant shadows; a separate pool so they never crowd out gate/score shadows
+SHADOW_VARIANT_MAX_SECONDS = 20.0  # CPU guard: stop starting new variants once the variant pass exceeds this
 
 TF_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000,
          "4h": 14_400_000, "1d": 86_400_000}
@@ -295,7 +357,7 @@ def trim_state(st: dict):
     st["adaptive"]["history"] = st["adaptive"]["history"][-200:]
     st["outbox"] = st["outbox"][-100:]
     sh = st["shadow"]
-    sh["open"] = sh["open"][-SHADOW_MAX_OPEN:]
+    sh["open"] = sh["open"][-(SHADOW_MAX_OPEN + SHADOW_VARIANT_MAX_OPEN):]
     sh["closed"] = sh["closed"][-SHADOW_KEEP_CLOSED:]
     cut = now_ms() - 2 * SHADOW_DEDUP_MS
     sh["keys"] = {k: v for k, v in sh["keys"].items() if v > cut}
@@ -584,12 +646,26 @@ def tg_send(text: str, reply_to=None):
 
 
 def fmt_signal(sig: dict) -> str:
+    """New-signal message (#10): direction line carries the order type; one extra line depends on the mode.
+    LIMIT  -> "Expires: HH:MM (Asia/Manila)" = creation time + pending_expiry_min (sig["expires_ms"] is set at creation).
+    MARKET -> "Skip if price above/below: X" = entry +/- MARKET_SKIP_ATR x atr_stf, on the side that makes the trade worse."""
     # <code> makes every price tap-to-copy on its own in Telegram.
-    return (f"<b>{ENGINE_NAME}</b>\n\n"
-            f"GOLD {sig['dir']}\n\n"
+    mode = sig.get("mode", "LIMIT")
+    head = (f"<b>{ENGINE_NAME}</b>\n\n"
+            f"GOLD {sig['dir']} {mode}\n\n"
             f"Entry: <code>{px(sig['entry'])}</code>\n"
             f"TP: <code>{px(sig['tp'])}</code>\n"
             f"SL: <code>{px(sig['sl'])}</code>")
+    try:
+        if mode == "MARKET":
+            tol = MARKET_SKIP_ATR * sig["atr_stf"]
+            buy = sig["dir"] == "BUY"
+            return head + f"\nSkip if price {'above' if buy else 'below'}: <code>{px(sig['entry'] + tol if buy else sig['entry'] - tol)}</code>"
+        exp = datetime.fromtimestamp(sig["expires_ms"] / 1000, TZ_MNL).strftime(SIGNAL_TIME_FMT)
+        return head + f"\nExpires: {exp} (Asia/Manila)"
+    except Exception as e:   # never lose a signal over the extra line
+        log.error("fmt_signal extra line failed (%s): %s", sig.get("id"), e)
+        return head
 
 
 def enqueue(st: dict, key: str, kind: str, text: str, sig_id=None, ttl=OUTBOX_TTL_MS, extra=None):
@@ -686,7 +762,7 @@ def signal_actionable(sig: dict, price_now) -> bool:
         return False
     if sig["mode"] == "LIMIT":
         return (price_now - sig["entry"]) * d > 0
-    return abs(price_now - sig["entry"]) <= 0.35 * sig["atr_stf"]
+    return abs(price_now - sig["entry"]) <= MARKET_SKIP_ATR * sig["atr_stf"]
 
 
 # =============================================================================
@@ -867,20 +943,23 @@ def build_breakers(c, atr, obs, events, tf):
     return out
 
 
-def analyze(c: list, tf: str):
+def analyze(c: list, tf: str, n_int: int = N_INT, mss_disp_min: float = DISP_ATR):
+    """n_int: internal fractal size. mss_disp_min: stored in the result and enforced by core_reversal (#9);
+    the defaults reproduce the live behaviour exactly."""
     if len(c) < 60:
         return None
     atr = atr_series(c)
     if not atr[-1] or atr[-1] <= 0:
         return None
-    sw_i, sw_x = find_swings(c, N_INT), find_swings(c, N_EXT)
-    ev_i = struct_events(c, atr, sw_i, N_INT)
+    sw_i, sw_x = find_swings(c, n_int), find_swings(c, N_EXT)
+    ev_i = struct_events(c, atr, sw_i, n_int)
     ev_x = struct_events(c, atr, sw_x, N_EXT)
     fvgs, ifvgs = build_fvgs(c, atr, tf)
     obs = build_obs(c, atr, ev_i, sw_i, tf)
     bbs = build_breakers(c, atr, obs, ev_i, tf)
     return {"tf": tf, "c": c, "atr": atr, "a": atr[-1], "sw_i": sw_i, "sw_x": sw_x, "ev_i": ev_i, "ev_x": ev_x,
-            "fvgs": fvgs, "ifvgs": ifvgs, "obs": obs, "bbs": bbs}
+            "fvgs": fvgs, "ifvgs": ifvgs, "obs": obs, "bbs": bbs,
+            "n_int": n_int, "mss_disp_min": mss_disp_min}
 
 
 # =============================================================================
@@ -1220,6 +1299,28 @@ def required_score(state_adapt: dict, pname: str, model: str, regime: str) -> fl
     return BASE_MIN_SCORE + min(12, max(0, extra))
 
 
+def regime_rule(regime: str, model: str) -> str:
+    """#8: configured mode ("ok" | "penalty" | "block") for this regime/model. Unknown/bad config fails open to "ok"."""
+    try:
+        if not REGIME_GATE:
+            return "ok"
+        mode = REGIME_MODEL_RULES.get(regime, {}).get(model, "ok")
+        return mode if mode in ("ok", "penalty", "block") else "ok"
+    except Exception as e:
+        log.error("Regime rule lookup failed (fail open): %s", e)
+        return "ok"
+
+
+def regime_adjustment(regime: str, model: str):
+    """#8: (extra_score, blocked). A "penalty" rule becomes a hard block when REGIME_GATE_MODE == "block"."""
+    mode = regime_rule(regime, model)
+    if mode == "block" or (mode == "penalty" and REGIME_GATE_MODE == "block"):
+        return 0.0, True
+    if mode == "penalty":
+        return float(REGIME_PENALTY), False
+    return 0.0, False
+
+
 # ---- #5 cost model ----
 def swap_charges(start_ms: int, end_ms: int) -> int:
     """Number of swap charge times crossed while the position was open."""
@@ -1282,12 +1383,22 @@ def assemble(ctx, model, d, zone, anchor, dealing, parts, key, notes, extra=(), 
         entry, note_ref = refine_with_ttf(ctx, zone, d, entry)
         if note_ref:
             notes = notes + [note_ref]
+    retest = entry                      # #10: zone CE / refined entry, before entry_state may switch to market price
     mode, val = entry_state(ctx, zone, d, entry)
     if mode is None:
         return rej(ctx, val)
     entry = val
     if (d == 1 and entry > eq + 1e-9) or (d == -1 and entry < eq - 1e-9):
         return rej(ctx, "execution price outside discount/premium")
+    market_blocked = False
+    if mode == "MARKET" and MARKET_AS_LIMIT:   # #10: same distance rules a native limit must satisfy
+        gap = (mid - retest) * d
+        if (0.1 * a_t <= gap <= cfg["max_entry_dist_atr"] * a_s
+                and not ((d == 1 and retest > eq + 1e-9) or (d == -1 and retest < eq - 1e-9))):
+            mode, entry = "LIMIT", retest
+            notes = notes + ["market setup converted to limit at retest"]
+        else:
+            market_blocked = True
     if mode == "LIMIT":
         dist = (mid - entry) * d
         if dist < 0.1 * a_t:
@@ -1343,6 +1454,9 @@ def assemble(ctx, model, d, zone, anchor, dealing, parts, key, notes, extra=(), 
             "score": score, "grade": grade_of(score), "parts": p, "notes": notes, "event_key": key,
             "target": f"{tlv['kind']}@{px(tlv['price'])}", "regime": ctx["regime"], "session": f["label"],
             "atr_stf": round(a_s, 3), "spread": ctx["spread"]}
+    if market_blocked:   # #10: no valid retest limit -> not sent, paper-tracked (as the MARKET it would have been)
+        ctx.setdefault("gated", []).append((cand, "gate:market"))
+        return rej(ctx, "market entry and no valid retest limit (MARKET_AS_LIMIT)")
     if COST_MODEL_ENABLED and COST_GATE_ENABLED:
         try:
             cost_r = planned_cost_r(cand)
@@ -1415,6 +1529,15 @@ def gather_zones(ctx, A, spec, d, sw, ev):
     return zones
 
 
+def mss_disp_ok(A: dict, e: dict, d: int, sweep_j: int) -> bool:
+    """#9: does a displacement candle of at least A['mss_disp_min'] x ATR exist between the sweep and the break?
+    At the live default (<= DISP_ATR) the structure scan already guarantees it, so this is a no-op."""
+    m = A.get("mss_disp_min", DISP_ATR)
+    if m <= DISP_ATR:
+        return True
+    return any(is_disp(A["c"], A["atr"], j, d, m) for j in range(max(sweep_j, e["disp_i"]), e["i"] + 1))
+
+
 def core_reversal(ctx, spec, d):
     cfg = ctx["cfg"]
     A = ctx[spec.get("tf", "stf")]
@@ -1431,7 +1554,7 @@ def core_reversal(ctx, spec, d):
     best = None
     for sw in sorted(sweeps, key=lambda s: -s["j"])[:4]:
         ev = next((e for e in A["ev_i"] if e["dir"] == d and sw["r"] <= e["i"] <= sw["j"] + mw
-                   and e["disp_i"] is not None and e["disp_i"] >= sw["j"]), None)
+                   and e["disp_i"] is not None and e["disp_i"] >= sw["j"] and mss_disp_ok(A, e, d, sw["j"])), None)
         if ev is None:
             rej(ctx, "no displacement + structure break after sweep")
             continue
@@ -1781,6 +1904,108 @@ def blackout_invalidations(st: dict, inval: dict, now: int):
 
 
 # =============================================================================
+# 10c. MARKET-CLOSED / ILLIQUID WINDOWS (#7)
+# =============================================================================
+_hours_logged = False
+
+
+def ny_wall_ms(d: date, hhmm: str) -> int:
+    """UTC ms of New York wall-clock `hhmm` on date `d` (DST safe; compared as timestamps, never as aware datetimes)."""
+    h, m = hhmm.split(":")
+    return int(datetime.combine(d, dtime(int(h), int(m)), TZ_NY).timestamp() * 1000)
+
+
+def market_hours_windows(now: int) -> list:
+    """[(start_ms, end_ms, label)] of configured no-signal windows that start within the last 8 NY days."""
+    global _hours_logged
+    base = ny_dt(now).date()
+    out = []
+    for rule in NO_SIGNAL_WINDOWS_NY:
+        try:
+            days, off = tuple(rule["days"]), int(rule.get("end_day_offset", 0))
+            for k in range(0, 8):
+                d = base - timedelta(days=k)
+                if d.weekday() not in days:
+                    continue
+                lo, hi = ny_wall_ms(d, rule["start"]), ny_wall_ms(d + timedelta(days=off), rule["end"])
+                if hi <= lo:
+                    raise ValueError("window ends before it starts")
+                out.append((lo, hi, str(rule.get("label", "closed"))))
+        except Exception as e:
+            if not _hours_logged:
+                _hours_logged = True
+                log.warning("Bad NO_SIGNAL_WINDOWS_NY rule %r skipped (%s: %s)", rule, type(e).__name__, e)
+    return out
+
+
+def market_hours_block(now: int):
+    """(shadow_reason, detail) if `now` is inside a no-signal window or its reopen quiet period, else None. Fails open."""
+    if not MARKET_HOURS_GATE:
+        return None
+    try:
+        quiet = max(0, REOPEN_QUIET_MIN) * 60_000
+        for lo, hi, label in market_hours_windows(now):
+            if lo <= now < hi:
+                return "gate:hours", f"market closed ({label}, reopens {ny_dt(hi):%a %H:%M} NY)"
+            if quiet and hi <= now < hi + quiet:
+                return "gate:hours", f"reopen quiet period after {label} (until {ny_dt(hi + quiet):%a %H:%M} NY)"
+    except Exception as e:
+        log.error("Market-hours check failed (fail open): %s", e)
+    return None
+
+
+def diagnose_hours(c5: list) -> str:
+    """Per New York weekday+hour: avg volume, avg range and 5m gap rate (missing candles / expected). Pure, read-only."""
+    step = TF_MS["5m"]
+    if len(c5) < 50:
+        return "Not enough 5m candles for a diagnosis."
+    have = {x.t: x for x in c5}
+    cells = {}                                  # (dow, hour) -> [expected, present, vol, rng, gated]
+    for t in range(c5[0].t, c5[-1].t + 1, step):
+        n = ny_dt(t)
+        cell = cells.setdefault((n.weekday(), n.hour), [0, 0, 0.0, 0.0, 0])
+        cell[0] += 1
+        cell[4] += 1 if market_hours_block(t) else 0
+        x = have.get(t)
+        if x:
+            cell[1] += 1
+            cell[2] += x.v
+            cell[3] += x.h - x.l
+    allv = [v[2] / v[1] for v in cells.values() if v[1]]
+    mean_v = sum(allv) / len(allv) if allv else 0.0
+    names = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    out = [f"{ENGINE_NAME} - market-hours diagnosis ({HL_COIN_HINT}, {len(c5)} x 5m candles, "
+           f"{iso(c5[0].t)} .. {iso(c5[-1].t + step)})",
+           "NY time. avg vol / avg range use candles that exist; gap% = missing 5m candles (no trades) / expected;",
+           "vol x = avg vol relative to the average hour; G = whole hour gated, g = part of the hour gated (NO_SIGNAL_WINDOWS_NY / reopen quiet).",
+           "", "day hour |  n  | avg vol   | vol x | avg range | gap%  | G"]
+    for (dow, hr) in sorted(cells):
+        e, p, v, r, g = cells[(dow, hr)]
+        av = v / p if p else 0.0
+        out.append(f"{names[dow]}  {hr:02d}:00 | {p:3d} | {av:9.1f} | {av / mean_v if mean_v else 0:5.2f} | "
+                   f"{(r / p if p else 0):9.2f} | {100 * (e - p) / e:5.1f} | {'G' if g == e else ('g' if g else '')}")
+    return "\n".join(out)
+
+
+def diagnose_hours_cli() -> int:
+    """python midas_ict_engine.py --diagnose-hours : read-only (Hyperliquid info API only, no Telegram, no state)."""
+    setup_logging()
+    try:
+        hl = HLClient()
+        mkt = discover_market(hl)
+        if not mkt["ok"]:
+            print(f"GOLD market unavailable: {mkt['reason']}")
+            return 1
+        now = now_ms()
+        c5 = fetch_tf(hl, mkt["coin"], "5m", DIAG_HOURS_DAYS * 288 + 12, now)
+    except (HLError, DataError) as e:
+        print(f"Data fetch failed: {scrub(e)}")
+        return 1
+    print(diagnose_hours(c5))
+    return 0
+
+
+# =============================================================================
 # 11. SIGNAL GATING, DISPATCH
 # =============================================================================
 def guards(state: dict, s: dict, prices: dict, now: int):
@@ -2075,7 +2300,8 @@ def monitor_signals(st: dict, c5: list, fine, now: int, inval=None):
 # 12b. SHADOW TRACKING (paper-trades every candidate that was NOT sent) + CALIBRATION
 # =============================================================================
 def shadow_key(s: dict) -> str:
-    return f"{s['profile']}:{s['model']}:{s['dir']}:{s['event_key']}"
+    base = f"{s['profile']}:{s['model']}:{s['dir']}:{s['event_key']}"
+    return f"{base}:v={s['variant']}" if s.get("variant") else base   # #9: variants never collide with live keys
 
 
 def add_shadow(st: dict, s: dict, reason: str, now: int, budget=None, need=None):
@@ -2084,14 +2310,20 @@ def add_shadow(st: dict, s: dict, reason: str, now: int, budget=None, need=None)
     key = shadow_key(s)
     if now - sh["keys"].get(key, 0) < SHADOW_DEDUP_MS:
         return
-    if len(sh["open"]) >= SHADOW_MAX_OPEN or (budget is not None and budget[0] <= 0):
+    nvar = sum(1 for x in sh["open"] if str(x.get("reason", "")).startswith("variant:"))
+    if str(reason).startswith("variant:"):          # #9: variants have their own pool
+        if nvar >= SHADOW_VARIANT_MAX_OPEN:
+            return
+    elif len(sh["open"]) - nvar >= SHADOW_MAX_OPEN:
+        return
+    if budget is not None and budget[0] <= 0:
         return
     if budget is not None:
         budget[0] -= 1
     sh["keys"][key] = now
     first = (now // TF_MS["5m"] + 1) * TF_MS["5m"]
     o = {"id": f"SH-{iso(now)}-{PROFILE_CODE[s['profile']]}-{s['dir'][0]}{hashlib.sha1(key.encode()).hexdigest()[:4]}",
-         "key": key, "reason": reason, "need": need, "created_ms": now, "created_iso": iso(now),
+         "key": key, "reason": reason, "variant": s.get("variant"), "need": need, "created_ms": now, "created_iso": iso(now),
          "profile": s["profile"], "model": s["model"], "dir": s["dir"], "entry": s["entry"], "sl": s["sl"],
          "tp": s["tp"], "rr": s["rr"], "mode": s["mode"], "score": s["score"], "grade": s["grade"],
          "regime": s["regime"], "session": s["session"], "parts": s.get("parts", {}),
@@ -2211,7 +2443,9 @@ def _fmt_rows(rows):
 
 def build_calibration(st: dict, full: bool = False, ds: str = "") -> str:
     """Calibration text. Compact (Telegram, HTML) by default; full=True for the CLI report."""
-    pool = resolved_pool(st)
+    allp = resolved_pool(st)
+    isvar = lambda x: str(x.get("reason", "")).startswith("variant:")
+    pool = [x for x in allp if not isvar(x)]        # #9: variant paper trades are reported separately (never mixed in)
     sent = [x for x in pool if x["src"] == "sent"]
     shad = [x for x in pool if x["src"] == "shadow"]
     mn = 5 if not full else 3
@@ -2230,9 +2464,17 @@ def build_calibration(st: dict, full: bool = False, ds: str = "") -> str:
     out += ["", "<b>By session</b>"] + _fmt_rows(_table(pool, lambda x: x.get("session"), mn))
     out += ["", "<b>Why candidates were not sent (shadow only)</b>"] + (
         _fmt_rows(_table(shad, lambda x: x.get("reason"), mn)) or ["not enough data yet"])
-    grows = _table(shad, lambda x: x.get("reason") if str(x.get("reason")).startswith(("gate:", "variant:")) else None, 1)
+    grows = _table([x for x in allp if x["src"] == "shadow"],
+                   lambda x: x.get("reason") if str(x.get("reason")).startswith(("gate:", "variant:")) else None, 1)
     out += ["", "<b>By gate / variant</b> (after costs)"] + (_fmt_rows(grows) or ["not enough data yet"])
+    vorder = ["live"] + list(VARIANTS)
+    vrows = _table(allp, lambda x: "live" if x["src"] == "sent" else (x["reason"].split(":", 1)[1] if isvar(x) else None),
+                   1, order=lambda r: vorder.index(r[0]) if r[0] in vorder else len(vorder))
+    out += ["", "<b>By variant</b> (live = sent signals; B/C/D paper only; R after costs)"] + (
+        _fmt_rows(vrows) or ["not enough data yet"])
     if full:
+        out += ["", "<b>Regime x model</b> (all resolved; tests the #8 REGIME_MODEL_RULES hypothesis)"] + (
+            _fmt_rows(_table(pool, lambda x: f"{x.get('regime')}/{x.get('model')}", mn)) or ["not enough data yet"])
         for title, fn in (("By profile", lambda x: x["profile"]), ("By regime", lambda x: x["regime"]),
                           ("By grade", lambda x: x["grade"]), ("By direction", lambda x: x["dir"]),
                           ("By entry mode", lambda x: x.get("mode"))):
@@ -2408,6 +2650,60 @@ def health_alert(st: dict, text: str, now: int):
         enqueue(st, f"HEALTH:{now // (6 * 3600_000)}", "status", "⚠️ " + html.escape(text), None, ttl=3 * 3600_000)
 
 
+def variant_analysis(D_raw: dict, D_live: dict, n_int: int, mss_disp_min: float, cache: dict) -> dict:
+    """#9: per-timeframe analyses for one variant, re-using the fetched candles. Analyses depend only on n_int, so they are
+    cached per n_int (n_int == N_INT reuses the live analyses); mss_disp_min is applied on a shallow copy."""
+    base = cache.get(n_int)
+    if base is None:
+        base = D_live if n_int == N_INT else {
+            tf: (analyze(c, tf, n_int=n_int) if ok else None) for tf, (c, ok, _) in D_raw.items()}
+        cache[n_int] = base
+    return {tf: (dict(A, mss_disp_min=mss_disp_min) if A else None) for tf, A in base.items()}
+
+
+def run_variants(st: dict, D_raw: dict, D_live: dict, prices: dict, regime: str, now: int, block=None):
+    """#9: re-run analysis + evaluate_models per variant and paper-track the candidates ONLY (never sent).
+    Candidates must clear the same score threshold and regime gate a live signal would, so the comparison with live is
+    like for like. Skipped while a #6/#7 block is active (live could not send either). Never raises."""
+    if not (SHADOW_VARIANTS and VARIANTS) or block:
+        return
+    t0, tracked, cache = time.perf_counter(), 0, {}
+    for name, v in VARIANTS.items():
+        if time.perf_counter() - t0 > SHADOW_VARIANT_MAX_SECONDS:
+            log.warning("Variant pass exceeded %.0fs - remaining variants skipped this scan.", SHADOW_VARIANT_MAX_SECONDS)
+            break
+        try:
+            Dv = variant_analysis(D_raw, D_live, int(v["n_int"]), float(v["mss_disp_min"]), cache)
+            if not (Dv.get("1h") and Dv.get("15m") and Dv.get("5m")):
+                continue
+            best = []
+            for pname, cfg in PROFILES.items():
+                if not cfg["enabled"]:
+                    continue
+                ctx = build_ctx(pname, Dv, prices, now, regime)
+                if ctx is None:
+                    continue
+                good = []
+                for s in evaluate_models(ctx):
+                    need = required_score(st["adaptive"], pname, s["model"], regime)
+                    extra, blocked = regime_adjustment(regime, s["model"])
+                    if blocked or s["score"] < need + extra:
+                        continue
+                    s["variant"], s["need_v"] = name, need + extra
+                    good.append(s)
+                if good:
+                    best.append(max(good, key=lambda s: (s["score"], s["rr"])))
+            budget = [SHADOW_VARIANT_MAX_PER_SCAN]
+            for s in sorted(best, key=lambda s: (-s["score"], -s["rr"])):
+                before = budget[0]
+                add_shadow(st, s, f"variant:{name}", now, budget, s["need_v"])
+                tracked += before - budget[0]
+        except Exception as e:   # a variant must never crash the scan
+            log.error("Variant %s failed (skipped): %s", name, e)
+            log.debug(traceback.format_exc())
+    log.info("Variants: %d new shadow(s) in %.2fs", tracked, time.perf_counter() - t0)
+
+
 def run_scan(st: dict, now: int):
     hl = HLClient()
     st["scan"]["last_scan_ms"] = now
@@ -2487,7 +2783,7 @@ def run_scan(st: dict, now: int):
         price_now = prices["price"]
     except (HLError, DataError) as e:
         log.error("Price validation failed: %s", e)
-    block = news_vol_block(D_raw, now)
+    block = market_hours_block(now) or news_vol_block(D_raw, now)   # #7 hours first, then #6 news / volatility
     if block:
         for sig in [x for x in st["active"] if not x["delivered"]]:
             log.warning("Undelivered signal %s held back: %s", sig["id"], block[1])
@@ -2548,6 +2844,17 @@ def run_scan(st: dict, now: int):
                 log.info("[%s] %s %s rejected: score %.0f < %.0f", pname, s["model"], s["dir"], s["score"], need)
                 add_shadow(st, s, "score", now, shadow_budget, need)
                 continue
+            try:   # #8: passes the normal threshold; does the regime/model mapping object? (fails open)
+                extra, blocked = regime_adjustment(regime, s["model"])
+            except Exception as e:
+                log.error("Regime gate failed (allowing candidate): %s", e)
+                extra, blocked = 0.0, False
+            if blocked or s["score"] < need + extra:
+                log.info("[%s] %s %s gate:regime (%s is %s in %s%s)", pname, s["model"], s["dir"], s["model"],
+                         "blocked" if blocked else "penalised", regime, "" if blocked else f", needs {need + extra:.0f}")
+                add_shadow(st, s, "gate:regime", now, shadow_budget, need + extra)
+                continue
+            s["regime_extra"] = extra
             good.append(s)
         for s, why in sorted(ctx.get("gated", []), key=lambda g: -g[0]["score"]):
             log.info("[%s] %s %s %s cost_r=%.2f", pname, s["model"], s["dir"], why, s.get("cost_r", 0))
@@ -2557,7 +2864,7 @@ def run_scan(st: dict, now: int):
             for s in good:
                 if s is not best:
                     add_shadow(st, s, "not_best", now, shadow_budget,
-                               required_score(st["adaptive"], pname, s["model"], regime))
+                               required_score(st["adaptive"], pname, s["model"], regime) + s.get("regime_extra", 0.0))
             log.info("[%s] QUALIFIED %s %s score=%.0f (%s) RR=%.2f %s | %s", pname, best["model"], best["dir"],
                      best["score"], best["grade"], best["rr"], best["mode"], "; ".join(best["notes"]))
             qualified.append(best)
@@ -2591,9 +2898,15 @@ def run_scan(st: dict, now: int):
         sent += 1
     if not sent and not qualified:
         log.info("No actionable setup this scan (WAIT).")
+    try:   # #9: after live evaluation and dispatch, so it can never delay or alter a live signal
+        run_variants(st, D_raw, D, prices, regime, now, block)
+    except Exception as e:
+        log.error("Variant pass failed (ignored): %s", e)
 
 
 def main() -> int:
+    if "--diagnose-hours" in sys.argv:   # read-only: python midas_ict_engine.py --diagnose-hours
+        return diagnose_hours_cli()
     if "--report" in sys.argv:        # offline: python midas_ict_engine.py --report  (no Telegram, no network)
         txt = build_calibration(load_state(), full=True)
         print(txt.replace("<b>", "").replace("</b>", ""))
