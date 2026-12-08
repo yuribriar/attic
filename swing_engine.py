@@ -46,7 +46,15 @@ except ImportError:  # pragma: no cover
 # =============================================================================
 # 1. CONFIGURATION
 # =============================================================================
-VERSION = "1.2.0"
+# Changelog
+# 1.3.0 (#4) Pending LIMIT invalidation: unfilled LIMIT signals/shadows are now cancelled (not only expired)
+#            when price travels PENDING_CANCEL_PROGRESS of entry->TP without filling, or an opposing
+#            MSS/BOS with displacement forms on the profile's execution TF. Tighter pending_expiry_min.
+#      (#5) Cost model: fees, half-spread, slippage and swap. r_gross / r_net stored; all stats use net.
+#            Candidates with cost_r > MAX_COST_R are not sent (paper-tracked as "gate:cost").
+#      (#6) Volatility-spike guard and optional news blackout calendar (blackouts.json).
+#            Blocked signals are paper-tracked as "gate:volatility" / "gate:blackout".
+VERSION = "1.3.0"
 HL_URL = "https://api.hyperliquid.xyz/info"
 HL_DEX = "xyz"
 HL_COIN_HINT = "xyz:GOLD"
@@ -78,6 +86,35 @@ SHADOW_KEEP_CLOSED = 800
 SHADOW_DEDUP_MS = 12 * 3600_000
 WEEKLY_REPORT = True             # Sunday calibration report (after SUMMARY_TIME_MNL, Asia/Manila)
 ADAPT_DECAY_MS = 24 * 3600_000   # a raised score offset relaxes by 1 point per day without new data
+# --- #4 pending-limit invalidation ---
+PENDING_CANCEL_ENABLED = True    # master toggle for invalidating (cancelling) unfilled LIMIT signals / shadows
+PENDING_CANCEL_PROGRESS = 0.5    # cancel if price travelled >= this fraction of entry->TP without filling
+PENDING_CANCEL_ON_STRUCTURE = True   # cancel on an opposing MSS/BOS + displacement on the execution TF (ttf)
+
+# --- #5 cost model ---  (fees as supplied by the operator; 1 bps = 0.01%)
+COST_MODEL_ENABLED = True        # False: r_net = r_gross and no cost gate
+COST_GATE_ENABLED = True         # reject candidates whose planned cost_r > MAX_COST_R
+FEE_TAKER_BPS = 2.0              # 0.02% per non-crypto buy or sell (GOLD)
+FEE_MAKER_BPS = 2.0              # same rate on both sides
+SWAP_DAILY_BPS = 3.3             # 0.033% per day per open position...
+SWAP_INTERVAL_MS = 4 * 3600_000  # ...charged in six equal parts. ASSUMED at 00/04/08/12/16/20 UTC
+SWAP_IN_COST_GATE = True         # gate assumes the position is held to max_hold_min (worst case)
+SLIPPAGE_ENTRY_MARKET = 0.30     # price units; TODO(verify) placeholder. Also used for time-stop exits
+SLIPPAGE_STOP = 0.50             # price units; TODO(verify) placeholder
+COST_DEFAULT_SPREAD = 0.50       # price units, used when no order book spread is known; TODO(verify)
+MAX_COST_R = 0.25                # max planned round-trip cost as a fraction of risk
+
+# --- #6 volatility / news filter ---
+VOL_SPIKE_GATE = True
+VOL_SPIKE_ATR = 3.0              # spike: candle range > this x ATR(14) of the candles BEFORE it
+VOL_SPIKE_LOOKBACK_5M = 3        # any of the last N closed 5m candles
+VOL_SPIKE_LOOKBACK_15M = 1       # last N closed 15m candles
+VOL_SPIKE_COOLDOWN_MIN = 20      # also block until this long after a spike candle closed
+BLACKOUT_GATE = True
+BLACKOUT_PATH = Path(os.environ.get("MIDAS_BLACKOUTS") or STATE_PATH.with_name("blackouts.json"))
+BLACKOUT_DEFAULT_BEFORE_MIN = 30  # used when an entry omits before_min / after_min
+BLACKOUT_DEFAULT_AFTER_MIN = 30
+BLACKOUT_CANCEL_PENDING = False   # also cancel unfilled LIMITs (needs PENDING_CANCEL_ENABLED)
 
 TF_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000,
          "4h": 14_400_000, "1d": 86_400_000}
@@ -85,15 +122,16 @@ TF_FETCH = {"5m": 700, "15m": 700, "1h": 600, "4h": 400, "1d": 150}
 STALE_MAX_MS = {"5m": 25 * 60_000, "15m": 50 * 60_000, "1h": 210 * 60_000,
                 "4h": 9 * 3600_000, "1d": 50 * 3600_000}
 
+# pending_expiry_min tightened in 1.3.0 (#4). Previous values: SCALP 60 / INTRADAY 240 / DAYTRADE 720 - revert here if needed.
 PROFILES = {
     "SCALP": dict(htf="1h", stf="15m", ttf="5m", enabled=True, cooldown_min=20,
-                  pending_expiry_min=60, max_hold_min=240, max_entry_dist_atr=1.6, max_risk_atr=3.5,
+                  pending_expiry_min=45, max_hold_min=240, max_entry_dist_atr=1.6, max_risk_atr=3.5,
                   min_risk_atr=0.45, max_tp_atr=12.0, sweep_lb=32, setup_age=16, mss_window=8),
     "INTRADAY": dict(htf="4h", stf="1h", ttf="15m", enabled=True, cooldown_min=60,
-                     pending_expiry_min=240, max_hold_min=720, max_entry_dist_atr=1.6, max_risk_atr=3.0,
+                     pending_expiry_min=180, max_hold_min=720, max_entry_dist_atr=1.6, max_risk_atr=3.0,
                      min_risk_atr=0.45, max_tp_atr=10.0, sweep_lb=30, setup_age=14, mss_window=6),
     "DAYTRADE": dict(htf="1d", stf="4h", ttf="1h", enabled=True, cooldown_min=180,
-                     pending_expiry_min=720, max_hold_min=2880, max_entry_dist_atr=1.5, max_risk_atr=2.5,
+                     pending_expiry_min=480, max_hold_min=2880, max_entry_dist_atr=1.5, max_risk_atr=2.5,
                      min_risk_atr=0.40, max_tp_atr=8.0, sweep_lb=24, setup_age=10, mss_window=5),
 }
 PROFILE_CODE = {"SCALP": "SC", "INTRADAY": "ID", "DAYTRADE": "DT"}
@@ -1182,6 +1220,47 @@ def required_score(state_adapt: dict, pname: str, model: str, regime: str) -> fl
     return BASE_MIN_SCORE + min(12, max(0, extra))
 
 
+# ---- #5 cost model ----
+def swap_charges(start_ms: int, end_ms: int) -> int:
+    """Number of swap charge times crossed while the position was open."""
+    return max(0, int(end_ms // SWAP_INTERVAL_MS - start_ms // SWAP_INTERVAL_MS))
+
+
+def trade_cost(o: dict, outcome: str, swaps: int) -> float:
+    """Round-trip cost in price units. outcome: TP (maker exit), SL (taker + stop slippage), TIME (market exit)."""
+    market = o.get("mode") == "MARKET"
+    spread = o.get("spread")
+    spread = COST_DEFAULT_SPREAD if spread is None else spread
+    exit_px = o["tp"] if outcome == "TP" else o["sl"] if outcome == "SL" else o.get("exit_px") or o["entry"]
+    fees = (o["entry"] * (FEE_TAKER_BPS if market else FEE_MAKER_BPS)
+            + exit_px * (FEE_MAKER_BPS if outcome == "TP" else FEE_TAKER_BPS)) / 10_000
+    slip = SLIPPAGE_ENTRY_MARKET if market else 0.0
+    slip += SLIPPAGE_STOP if outcome == "SL" else SLIPPAGE_ENTRY_MARKET if outcome == "TIME" else 0.0
+    swap = o["entry"] * SWAP_DAILY_BPS / 10_000 * SWAP_INTERVAL_MS / 86_400_000 * swaps
+    return fees + spread / 2 + slip + swap
+
+
+def planned_cost_r(o: dict) -> float:
+    """Cost of the stop-out path divided by risk (used by the gate in assemble())."""
+    swaps = 0
+    if SWAP_IN_COST_GATE:
+        swaps = math.ceil(PROFILES[o["profile"]]["max_hold_min"] * 60_000 / SWAP_INTERVAL_MS)
+    return trade_cost(o, "SL", swaps) / abs(o["entry"] - o["sl"])
+
+
+def net_r(o: dict, outcome: str, r_gross: float, ts: int) -> float:
+    """r_gross minus realised costs. Unfilled outcomes cost nothing. Fails open to r_gross."""
+    if not COST_MODEL_ENABLED or outcome not in ("TP", "SL", "TIME"):
+        return round(r_gross, 3)
+    try:
+        start = o.get("filled_ms") or ts
+        cost = trade_cost(o, outcome, swap_charges(start, ts))
+        return round(r_gross - cost / abs(o["entry"] - o["sl"]), 3)
+    except Exception as e:
+        log.error("Cost calculation failed for %s: %s", o.get("id"), e)
+        return round(r_gross, 3)
+
+
 def assemble(ctx, model, d, zone, anchor, dealing, parts, key, notes, extra=(), tf_zone_vol=False):
     cfg, a_s, a_t = ctx["cfg"], ctx["stf"]["a"], ctx["ttf"]["a"]
     mid, sp = ctx["price"], ctx["spread"] or 0.0
@@ -1258,12 +1337,22 @@ def assemble(ctx, model, d, zone, anchor, dealing, parts, key, notes, extra=(), 
     p["rr"] = (5 if rr >= 2 else 2) + (3 if rr >= 3 else 0)
     p["data"] = (2 if (ctx["spread"] is None or ctx["spread"] <= 0.12 * a_s) else 0) + (2 if tf_zone_vol else 0)
     score = min(100.0, float(sum(p.values())))
-    return {"model": model, "profile": ctx["profile"], "dir": "BUY" if d == 1 else "SELL", "d": d,
+    cand = {"model": model, "profile": ctx["profile"], "dir": "BUY" if d == 1 else "SELL", "d": d,
             "entry": entry, "sl": sl, "tp": tp, "rr": round(rr, 2), "risk": round(risk, 2), "mode": mode,
             "zone_kind": zone["kind"], "zone": [round(zone["lo"], 2), round(zone["hi"], 2)],
             "score": score, "grade": grade_of(score), "parts": p, "notes": notes, "event_key": key,
             "target": f"{tlv['kind']}@{px(tlv['price'])}", "regime": ctx["regime"], "session": f["label"],
-            "atr_stf": round(a_s, 3)}
+            "atr_stf": round(a_s, 3), "spread": ctx["spread"]}
+    if COST_MODEL_ENABLED and COST_GATE_ENABLED:
+        try:
+            cost_r = planned_cost_r(cand)
+            cand["cost_r"] = round(cost_r, 3)
+            if cost_r > MAX_COST_R:
+                ctx.setdefault("gated", []).append((cand, "gate:cost"))
+                return rej(ctx, "round-trip cost above MAX_COST_R")
+        except Exception as e:  # fail open
+            log.error("Cost gate failed (allowing candidate): %s", e)
+    return cand
 
 
 def vol_support(A, idx) -> bool:
@@ -1604,6 +1693,94 @@ def evaluate_models(ctx) -> list:
 
 
 # =============================================================================
+# 10b. VOLATILITY / NEWS FILTER (#6)
+# =============================================================================
+_blackout_logged = False
+
+
+def load_blackouts() -> list:
+    """[(from_ms, to_ms, label)]. Whole lines starting with // are ignored. Missing/invalid = none."""
+    global _blackout_logged
+    out, problem = [], None
+    try:
+        text = BLACKOUT_PATH.read_text(encoding="utf-8-sig")
+        items = json.loads("\n".join(l for l in text.splitlines() if not l.lstrip().startswith("//")))
+        if not isinstance(items, list):
+            raise ValueError("root is not a list")
+        for it in items:
+            try:
+                start = datetime.fromisoformat(it["start_utc"].replace("Z", "+00:00"))
+                if start.tzinfo is None:
+                    start = start.replace(tzinfo=timezone.utc)
+                ms = int(start.timestamp() * 1000)
+                out.append((ms - int(float(it.get("before_min", BLACKOUT_DEFAULT_BEFORE_MIN)) * 60_000),
+                            ms + int(float(it.get("after_min", BLACKOUT_DEFAULT_AFTER_MIN)) * 60_000),
+                            str(it.get("label", "news"))))
+            except Exception as e:
+                problem = f"bad entry skipped ({type(e).__name__}: {e})"
+    except FileNotFoundError:
+        problem = "file not found"
+    except Exception as e:
+        problem = f"unreadable ({type(e).__name__}: {e})"
+    if problem and not _blackout_logged:
+        _blackout_logged = True
+        log.warning("Blackout calendar %s: %s", BLACKOUT_PATH, problem)
+    return out
+
+
+def spike_reason(c: list, tf: str, lookback: int, now: int):
+    """Reason string if a recent closed candle of `c` is a volatility spike, else None."""
+    tf_ms = TF_MS[tf]
+    c = [x for x in c if x.t + tf_ms <= now]
+    atr = atr_series(c)
+    for i in range(len(c) - 1, 14, -1):
+        recent = len(c) - i <= lookback
+        cooling = now < c[i].t + tf_ms + VOL_SPIKE_COOLDOWN_MIN * 60_000
+        if not (recent or cooling):
+            break
+        prior = atr[i - 1]
+        if prior and c[i].h - c[i].l > VOL_SPIKE_ATR * prior:
+            return f"{tf} range {(c[i].h - c[i].l) / prior:.1f}x ATR"
+    return None
+
+
+def news_vol_block(D_raw: dict, now: int):
+    """(shadow_reason, detail) if new signals are blocked, else None. Each check fails open."""
+    if BLACKOUT_GATE:
+        try:
+            for lo, hi, label in load_blackouts():
+                if lo <= now <= hi:
+                    return "gate:blackout", f"news blackout: {label}"
+        except Exception as e:
+            log.error("Blackout check failed (fail open): %s", e)
+    if VOL_SPIKE_GATE:
+        for tf, lookback in (("5m", VOL_SPIKE_LOOKBACK_5M), ("15m", VOL_SPIKE_LOOKBACK_15M)):
+            try:
+                why = spike_reason(D_raw.get(tf, ([],))[0], tf, lookback, now)
+                if why:
+                    return "gate:volatility", why
+            except Exception as e:
+                log.error("Volatility check failed on %s (fail open): %s", tf, e)
+    return None
+
+
+def blackout_invalidations(st: dict, inval: dict, now: int):
+    """Add unfilled LIMITs that overlap a blackout to the #4 invalidation map."""
+    if not (BLACKOUT_GATE and BLACKOUT_CANCEL_PENDING):
+        return
+    windows = load_blackouts()
+    for o in [x for x in st["active"] if x.get("delivered")] + st["shadow"]["open"]:
+        # a shadow created BY the blackout gate must live on, or the gate could never be measured
+        if o.get("filled") or o.get("mode") != "LIMIT" or o.get("reason") == "gate:blackout":
+            continue
+        for lo, hi, label in windows:
+            ms = max(lo, o["created_ms"])
+            if lo <= now and hi > o["created_ms"] and ms < o["expires_ms"]:
+                if o["id"] not in inval or ms < inval[o["id"]][0]:
+                    inval[o["id"]] = (ms, f"news blackout: {label}")
+
+
+# =============================================================================
 # 11. SIGNAL GATING, DISPATCH
 # =============================================================================
 def guards(state: dict, s: dict, prices: dict, now: int):
@@ -1642,7 +1819,83 @@ def create_signal(s: dict, now: int) -> dict:
             "first_monitor_t": (now // TF_MS["5m"] + 1) * TF_MS["5m"], "last_candle_t": now // TF_MS["5m"] * TF_MS["5m"],
             "status": "PENDING", "filled": False, "filled_ms": None, "delivered": False, "tg_msg_id": None,
             "atr_stf": s["atr_stf"], "notes": s["notes"][:8], "target": s["target"], "session": s["session"],
-            "parts": s.get("parts", {})}
+            "parts": s.get("parts", {}), "spread": s.get("spread"), "cost_r": s.get("cost_r")}
+
+
+# =============================================================================
+# 12a. PENDING-LIMIT INVALIDATION (#4) - shared by real signals and shadows
+# =============================================================================
+def pending_progress(o: dict, x: Candle) -> float:
+    """Fraction of the entry->TP distance reached by candle x (favourable extreme). 0 if undefined."""
+    E, T = o["entry"], o["tp"]
+    if o["dir"] == "BUY":
+        dist, moved = T - E, x.h - E
+    else:
+        dist, moved = E - T, E - x.l
+    return moved / dist if dist > 0 else 0.0
+
+
+def pending_cancel_reason(o: dict, x: Candle, inval):
+    """Reason string if the unfilled LIMIT `o` must be cancelled before candle x is evaluated, else None.
+
+    inval = (ms, text) from pending_invalidations(): close time of the first opposing ttf MSS/BOS.
+    Fill wins over the progress rule when the candle touches the entry. A candle that also trades the
+    TP is left to eval_candle (legacy 'target traded before entry' path)."""
+    if not PENDING_CANCEL_ENABLED or o.get("filled") or o.get("mode") != "LIMIT":
+        return None
+    if inval and x.t >= inval[0]:
+        return inval[1]
+    d = 1 if o["dir"] == "BUY" else -1
+    touched = (x.l <= o["entry"]) if d == 1 else (x.h >= o["entry"])
+    tp_hit = (x.h >= o["tp"]) if d == 1 else (x.l <= o["tp"])
+    if touched or tp_hit:
+        return None
+    prog = pending_progress(o, x)
+    if prog >= PENDING_CANCEL_PROGRESS:
+        return f"price moved {int(prog * 100)}% to target without filling"
+    return None
+
+
+def opposing_break_ms(an: dict, o: dict):
+    """Close time (ms) of the first opposing MSS/BOS with displacement on analysed ttf candles
+    that closed after `o` was created, else None."""
+    c, tf_ms = an["c"], TF_MS[an["tf"]]
+    opp = -1 if o["dir"] == "BUY" else 1
+    for ev in an["ev_i"]:
+        if ev["dir"] != opp or ev.get("disp_i") is None:
+            continue
+        close = c[ev["i"]].t + tf_ms
+        if close > o["created_ms"]:
+            return close
+    return None
+
+
+def pending_invalidations(st: dict, D_raw: dict, now: int) -> dict:
+    """{id: (cancel_ms, reason)} for unfilled LIMIT signals + shadows whose ttf structure flipped.
+    Independent of the generation gates (own analyze() call); fails open on any error."""
+    out = {}
+    if not (PENDING_CANCEL_ENABLED and PENDING_CANCEL_ON_STRUCTURE):
+        return out
+    pend = [o for o in st["active"] if o.get("delivered")] + list(st["shadow"]["open"])
+    cache = {}
+    for o in pend:
+        if o.get("filled") or o.get("mode") != "LIMIT":
+            continue
+        try:
+            ttf = PROFILES[o["profile"]]["ttf"]
+            if ttf not in cache:
+                c, ok, _ = D_raw.get(ttf, ([], False, ""))
+                cache[ttf] = analyze(c, ttf) if ok and c else None
+            an = cache[ttf]
+            if an is None:
+                continue
+            ms = opposing_break_ms(an, o)
+            if ms is not None and ms <= now:
+                kind = "bearish" if o["dir"] == "BUY" else "bullish"
+                out[o["id"]] = (ms, f"opposing {kind} MSS/BOS on {ttf} after signal")
+        except Exception as e:  # never crash a scan
+            log.error("Pending invalidation check failed for %s: %s", o.get("id"), e)
+    return out
 
 
 # =============================================================================
@@ -1710,7 +1963,7 @@ def update_bucket(st: dict, sig: dict, outcome: str, r: float):
         b["r"] = round(b["r"] + r, 3)
 
 
-def resolve(st: dict, sig: dict, outcome: str, ts: int, reason: str = "", exit_px=None):
+def resolve(st: dict, sig: dict, outcome: str, ts: int, reason: str = "", exit_px=None, cancelled: bool = False):
     """Resolve a signal exactly once, record statistics and queue the Telegram notification."""
     if sig["status"] in ("TP", "SL", "EXPIRED", "TIME"):
         return
@@ -1720,31 +1973,35 @@ def resolve(st: dict, sig: dict, outcome: str, ts: int, reason: str = "", exit_p
     head = f"GOLD {sig['dir']}"
     if outcome == "TP":
         r = round(sig["rr"], 2)
-        sig["r"] = r
+        sig["r_gross"] = r
         t["tp"] += 1
-        t["gross_win_r"] += r
         text = f"{emoji} {head} TP hit\nTP: <code>{px(sig['tp'])}</code>\nResult: +{r:.2f}R"
     elif outcome == "SL":
-        sig["r"] = -1.0
+        sig["r_gross"] = -1.0
         t["sl"] += 1
-        t["gross_loss_r"] += 1.0
         text = f"{emoji} {head} SL hit\nSL: <code>{px(sig['sl'])}</code>\nResult: -1.00R"
     elif outcome == "TIME":
         d_ = 1 if sig["dir"] == "BUY" else -1
         risk_ = abs(sig["entry"] - sig["sl"]) or 1e-9
         r = round(max(-1.0, min(sig["rr"], (exit_px - sig["entry"]) * d_ / risk_)), 2)
-        sig["r"] = r
+        sig["r_gross"], sig["exit_px"] = r, exit_px
         t["timed"] = t.get("timed", 0) + 1
-        if r > 0:
-            t["gross_win_r"] += r
-        else:
-            t["gross_loss_r"] += -r
         text = f"{emoji} {head} closed at time limit\nExit: <code>{px(exit_px)}</code>\nResult: {r:+.2f}R"
     else:
-        sig["r"] = 0.0
+        sig["r_gross"] = 0.0
         t["expired"] += 1
-        text = f"{emoji} {head} entry expired (never filled)\nEntry: <code>{px(sig['entry'])}</code>\nReason: {html.escape(reason or 'time limit')}"
+        if cancelled:   # invalidation (#4): same EXPIRED status + reply-to-signal, different wording
+            t["cancelled"] = t.get("cancelled", 0) + 1
+            text = f"{emoji} {head} entry cancelled\nEntry: <code>{px(sig['entry'])}</code>\nReason: {html.escape(reason)}"
+        else:
+            text = f"{emoji} {head} entry expired (never filled)\nEntry: <code>{px(sig['entry'])}</code>\nReason: {html.escape(reason or 'time limit')}"
+    # "r" is kept as an alias of r_net so every existing statistic is after costs
+    sig["r"] = sig["r_net"] = net_r(sig, outcome, sig["r_gross"], ts)
     if outcome in ("TP", "SL", "TIME"):
+        if sig["r"] > 0:
+            t["gross_win_r"] = round(t["gross_win_r"] + sig["r"], 3)
+        else:
+            t["gross_loss_r"] = round(t["gross_loss_r"] - sig["r"], 3)
         t["net_r"] = round(t["net_r"] + sig["r"], 3)
         bump_daily(st, ts, "timed" if outcome == "TIME" else outcome.lower())
         bump_daily(st, ts, "net_r", sig["r"])
@@ -1756,15 +2013,18 @@ def resolve(st: dict, sig: dict, outcome: str, ts: int, reason: str = "", exit_p
     enqueue(st, f"{sig['id']}:{outcome}", "status", text, sig["id"])
     st["history"].append({"id": sig["id"], "profile": sig["profile"], "model": sig["model"], "dir": sig["dir"],
                           "grade": sig["grade"], "regime": sig["regime"], "outcome": outcome, "r": sig["r"],
+                          "r_gross": sig["r_gross"], "r_net": sig["r_net"], "cost_r": sig.get("cost_r"),
                           "entry": sig["entry"], "sl": sig["sl"], "tp": sig["tp"], "created": sig["created_iso"],
                           "resolved": sig["resolved_iso"], "score": sig["score"], "reason": reason,
-                          "session": sig.get("session"), "mode": sig.get("mode"), "parts": sig.get("parts", {})})
+                          "session": sig.get("session"), "mode": sig.get("mode"), "parts": sig.get("parts", {}),
+                          "cancelled": bool(cancelled)})
     if sig in st["active"]:
         st["active"].remove(sig)
     log.info("SIGNAL %s -> %s (%s) R=%.2f", sig["id"], outcome, reason, sig["r"])
 
 
-def monitor_signals(st: dict, c5: list, fine, now: int):
+def monitor_signals(st: dict, c5: list, fine, now: int, inval=None):
+    inval = inval or {}
     closed = [x for x in c5 if x.t + TF_MS["5m"] <= now]
     for sig in list(st["active"]):
         if not sig["delivered"]:
@@ -1775,6 +2035,11 @@ def monitor_signals(st: dict, c5: list, fine, now: int):
                 continue
             if not sig["filled"] and x.t >= sig["expires_ms"]:
                 resolve(st, sig, "EXPIRED", sig["expires_ms"], "entry not reached before expiry")
+                done = True
+                break
+            why = pending_cancel_reason(sig, x, inval.get(sig["id"]))
+            if why:
+                resolve(st, sig, "EXPIRED", x.t, why, cancelled=True)
                 done = True
                 break
             for kind, ts in eval_candle(sig, x, fine):
@@ -1794,7 +2059,10 @@ def monitor_signals(st: dict, c5: list, fine, now: int):
             if done:
                 break
             sig["last_candle_t"] = x.t
-        if not done and not sig["filled"] and now >= sig["expires_ms"]:
+        iv = inval.get(sig["id"])
+        if not done and not sig["filled"] and iv and PENDING_CANCEL_ENABLED and now >= iv[0]:
+            resolve(st, sig, "EXPIRED", iv[0], iv[1], cancelled=True)
+        elif not done and not sig["filled"] and now >= sig["expires_ms"]:
             resolve(st, sig, "EXPIRED", now, "entry not reached before expiry")
         elif (not done and sig["filled"] and closed and sig["filled_ms"]
               and now >= sig["filled_ms"] + PROFILES[sig["profile"]]["max_hold_min"] * 60_000):
@@ -1827,6 +2095,7 @@ def add_shadow(st: dict, s: dict, reason: str, now: int, budget=None, need=None)
          "profile": s["profile"], "model": s["model"], "dir": s["dir"], "entry": s["entry"], "sl": s["sl"],
          "tp": s["tp"], "rr": s["rr"], "mode": s["mode"], "score": s["score"], "grade": s["grade"],
          "regime": s["regime"], "session": s["session"], "parts": s.get("parts", {}),
+         "spread": s.get("spread"), "cost_r": s.get("cost_r"),
          "status": "PENDING", "filled": False, "filled_ms": None, "first_monitor_t": first,
          "last_candle_t": first - TF_MS["5m"],
          "expires_ms": now + PROFILES[s["profile"]]["pending_expiry_min"] * 60_000}
@@ -1844,11 +2113,14 @@ def drop_open_shadow(st: dict, key: str):
 
 
 def _finish_shadow(st: dict, o: dict, outcome: str, r: float, ts: int):
-    o.update(status=outcome, outcome=outcome, r=round(r, 2), resolved_ms=ts, resolved_iso=iso(ts))
+    net = net_r(o, outcome, r, ts)
+    o.update(status=outcome, outcome=outcome, r=net, r_net=net, r_gross=round(r, 2),
+             resolved_ms=ts, resolved_iso=iso(ts))
     st["shadow"]["closed"].append(o)
 
 
-def monitor_shadow(st: dict, c5: list, now: int):
+def monitor_shadow(st: dict, c5: list, now: int, inval=None):
+    inval = inval or {}
     """Same fill / TP / SL / expiry / time-stop rules as real signals, using closed M5 candles only
     (no 1m replay: a same-candle SL+TP is scored as a loss, so shadow results are conservative)."""
     closed = [x for x in c5 if x.t + TF_MS["5m"] <= now]
@@ -1860,6 +2132,11 @@ def monitor_shadow(st: dict, c5: list, now: int):
                 continue
             if not o["filled"] and x.t >= o["expires_ms"]:
                 done = ("EXPIRED", 0.0, o["expires_ms"])
+                break
+            why = pending_cancel_reason(o, x, inval.get(o["id"]))
+            if why:
+                o["cancel_reason"] = why
+                done = ("EXPIRED", 0.0, x.t)
                 break
             for kind, ts in eval_candle(o, x, None):
                 if kind == "FILLED":
@@ -1876,12 +2153,17 @@ def monitor_shadow(st: dict, c5: list, now: int):
                 break
             o["last_candle_t"] = x.t
         if not done:
-            if not o["filled"] and now >= o["expires_ms"]:
+            iv = inval.get(o["id"])
+            if not o["filled"] and iv and PENDING_CANCEL_ENABLED and now >= iv[0]:
+                o["cancel_reason"] = iv[1]
+                done = ("EXPIRED", 0.0, iv[0])
+            elif not o["filled"] and now >= o["expires_ms"]:
                 done = ("EXPIRED", 0.0, now)
             elif o["filled"] and closed and o["filled_ms"] and \
                     now >= o["filled_ms"] + PROFILES[o["profile"]]["max_hold_min"] * 60_000:
                 d_ = 1 if o["dir"] == "BUY" else -1
                 risk_ = abs(o["entry"] - o["sl"]) or 1e-9
+                o["exit_px"] = closed[-1].c
                 done = ("TIME", max(-1.0, min(o["rr"], (closed[-1].c - o["entry"]) * d_ / risk_)), now)
         if done:
             _finish_shadow(st, o, *done)
@@ -1948,6 +2230,8 @@ def build_calibration(st: dict, full: bool = False, ds: str = "") -> str:
     out += ["", "<b>By session</b>"] + _fmt_rows(_table(pool, lambda x: x.get("session"), mn))
     out += ["", "<b>Why candidates were not sent (shadow only)</b>"] + (
         _fmt_rows(_table(shad, lambda x: x.get("reason"), mn)) or ["not enough data yet"])
+    grows = _table(shad, lambda x: x.get("reason") if str(x.get("reason")).startswith(("gate:", "variant:")) else None, 1)
+    out += ["", "<b>By gate / variant</b> (after costs)"] + (_fmt_rows(grows) or ["not enough data yet"])
     if full:
         for title, fn in (("By profile", lambda x: x["profile"]), ("By regime", lambda x: x["regime"]),
                           ("By grade", lambda x: x["grade"]), ("By direction", lambda x: x["dir"]),
@@ -1961,7 +2245,7 @@ def build_calibration(st: dict, full: bool = False, ds: str = "") -> str:
                 out.append(f"{k}: winners {sum(w) / len(w):.1f} | losers {sum(l) / len(l):.1f}")
         exp = sum(1 for o in st["shadow"]["closed"] if o.get("outcome") == "EXPIRED")
         out += ["", f"Unfilled/expired shadow candidates: {exp}",
-                "Note: shadow results use closed M5 candles only (same-candle SL+TP counts as a loss) and ignore fees/spread."]
+                "Note: shadow results use closed M5 candles only (same-candle SL+TP counts as a loss) and R is after modelled costs (older records are gross)."]
     elif len(pool) < 30:
         out += ["", "Small sample - treat as directional only."]
     text = "\n".join(out)
@@ -2086,13 +2370,13 @@ def build_summary(st: dict, ds: str) -> str:
     if d_timed:
         lines.append(f"Time-stopped: {d_timed}")
     lines += [f"Wins / Losses: {dw} / {dl}", f"Win rate: {wl_rate(dw, dl)}",
-              f"Net realized R: {d.get('net_r', 0.0):+.2f}R", "",
+              f"Net realized R (after costs): {d.get('net_r', 0.0):+.2f}R", "",
               "<b>Overall Performance</b>",
               f"Total signals: {t['generated']}", f"Wins / Losses: {t['tp']} / {t['sl']}",
               f"Win rate: {wl_rate(t['tp'], t['sl'])}", f"Expired (unfilled): {t['expired']}"]
     if t_timed:
         lines.append(f"Time-stopped: {t_timed}")
-    lines += [f"Net realized R: {t['net_r']:+.2f}R", f"Profit factor: {pf}",
+    lines += [f"Net realized R (after costs): {t['net_r']:+.2f}R", f"Profit factor: {pf}",
               f"Active signals: {pend + opn} (pending {pend}, open {opn})"]
     if time.time() * 1000 < st["breaker"]["until_ms"]:
         lines.append(f"⚠️ Circuit breaker active: {html.escape(st['breaker']['reason'])}")
@@ -2177,14 +2461,25 @@ def run_scan(st: dict, now: int):
         except (HLError, DataError):
             return None
 
+    # ---- pending-limit invalidation (#4): independent of generation gates, fails open ----
+    inval = {}
+    try:
+        inval = pending_invalidations(st, D_raw, now)
+    except Exception as e:
+        log.error("pending_invalidations failed (fail open): %s", e)
+    try:
+        blackout_invalidations(st, inval, now)
+    except Exception as e:
+        log.error("blackout_invalidations failed (fail open): %s", e)
+
     # ---- monitor active signals (first, so slots free up) ----
     if act:
         if c5:
-            monitor_signals(st, c5, fine, now)
+            monitor_signals(st, c5, fine, now, inval)
         else:
             log.error("No M5 data - active signals cannot be monitored this scan.")
     if c5 and st["shadow"]["open"]:
-        monitor_shadow(st, c5, now)
+        monitor_shadow(st, c5, now, inval)
     price_now = None
     prices = None
     try:
@@ -2192,6 +2487,12 @@ def run_scan(st: dict, now: int):
         price_now = prices["price"]
     except (HLError, DataError) as e:
         log.error("Price validation failed: %s", e)
+    block = news_vol_block(D_raw, now)
+    if block:
+        for sig in [x for x in st["active"] if not x["delivered"]]:
+            log.warning("Undelivered signal %s held back: %s", sig["id"], block[1])
+            add_shadow(st, sig, block[0], now)
+            st["active"].remove(sig)
     flush_outbox(st, price_now, now)
     save_state(st)
     update_adaptive(st)
@@ -2248,6 +2549,9 @@ def run_scan(st: dict, now: int):
                 add_shadow(st, s, "score", now, shadow_budget, need)
                 continue
             good.append(s)
+        for s, why in sorted(ctx.get("gated", []), key=lambda g: -g[0]["score"]):
+            log.info("[%s] %s %s %s cost_r=%.2f", pname, s["model"], s["dir"], why, s.get("cost_r", 0))
+            add_shadow(st, s, why, now, shadow_budget)
         if good:
             best = max(good, key=lambda s: (s["score"], s["rr"]))
             for s in good:
@@ -2273,6 +2577,10 @@ def run_scan(st: dict, now: int):
             if not why.startswith(("same liquidity", "duplicate zone", "overlaps")):
                 add_shadow(st, s, "guard:" + ("cooldown" if why.startswith("cooldown") else why.split(" signal")[0]),
                            now, shadow_budget)
+            continue
+        if block:   # #6: no budget limit, so a gated signal is never dropped by earlier shadows
+            log.info("[%s] %s %s %s (%s)", s["profile"], s["model"], s["dir"], block[0], block[1])
+            add_shadow(st, s, block[0], now)
             continue
         drop_open_shadow(st, shadow_key(s))
         sig = create_signal(s, now)
