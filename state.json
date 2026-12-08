@@ -14,7 +14,7 @@
    "first_monitor_t": 1796733300000,
    "grade": "B",
    "id": "20261208-1230-SC-S8312",
-   "last_candle_t": 1796733300000,
+   "last_candle_t": 1796733600000,
    "mode": "LIMIT",
    "model": "OPTIMAL_TRADE_ENTRY",
    "notes": [
@@ -120,7 +120,7 @@
  ],
  "last_summary_date": "",
  "monitor": {
-  "last_candle_t": 1796733300000
+  "last_candle_t": 1796733600000
  },
  "msg_ids": {
   "20261208-0115-SC-Sccd8": 11354,
@@ -142,9 +142,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796733629433,
-  "last_scan_ms": 1796733627399,
-  "runs": 220
+  "last_ok_ms": 1796733925867,
+  "last_scan_ms": 1796733923496,
+  "runs": 221
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
