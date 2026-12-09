@@ -151,9 +151,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796790926337,
-  "last_scan_ms": 1796790924099,
-  "runs": 410
+  "last_ok_ms": 1796791226304,
+  "last_scan_ms": 1796791224539,
+  "runs": 411
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
@@ -671,7 +671,7 @@
     "grade": "B",
     "id": "SH-2026-12-09T04:00:41Z-ID-B1fc2",
     "key": "INTRADAY:TURTLE_SOUP:BUY:B:3759:83183",
-    "last_candle_t": 1796790600000,
+    "last_candle_t": 1796790900000,
     "mode": "LIMIT",
     "model": "TURTLE_SOUP",
     "need": 78.0,
