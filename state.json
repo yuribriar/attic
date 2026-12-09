@@ -1,5 +1,55 @@
 {
- "active": [],
+ "active": [
+  {
+   "atr_stf": 12.077,
+   "cost_r": 0.054,
+   "created_iso": "2026-12-09T19:35:19Z",
+   "created_ms": 1796844919404,
+   "delivered": true,
+   "dir": "SELL",
+   "entry": 3760.0,
+   "event_key": "S:3781:83187",
+   "expires_ms": 1796847619404,
+   "filled": false,
+   "filled_ms": null,
+   "first_monitor_t": 1796845200000,
+   "grade": "B",
+   "id": "20261209-1935-SC-S8a1f",
+   "last_candle_t": 1796844900000,
+   "mode": "LIMIT",
+   "model": "UNICORN",
+   "notes": [
+    "HTF aligned",
+    "ISW internal sweep @ 3781.20",
+    "BOS with displacement 8.6xATR",
+    "zone UNICORN",
+    "limit nudged 2.20 closer to market"
+   ],
+   "parts": {
+    "data": 4,
+    "htf": 15,
+    "ote": 3,
+    "pd": 4,
+    "rr": 5,
+    "session": 3,
+    "struct": 15,
+    "sweep": 7,
+    "zone": 18
+   },
+   "profile": "SCALP",
+   "regime": "TRENDING",
+   "risk": 43.92,
+   "rr": 2.94,
+   "score": 74.0,
+   "session": "New York",
+   "sl": 3803.92,
+   "spread": 0.3000000000001819,
+   "status": "PENDING",
+   "target": "XSW@3629.70",
+   "tg_msg_id": 11407,
+   "tp": 3630.76
+  }
+ ],
  "adaptive": {
   "adapt_n": 0,
   "history": [],
@@ -19,9 +69,20 @@
   "profile": {},
   "regime": {}
  },
- "cooldowns": {},
+ "cooldowns": {
+  "SCALP:SELL": 1796846119404
+ },
  "created": "2026-12-09T17:20:25Z",
- "daily": {},
+ "daily": {
+  "2026-12-10": {
+   "expired": 0,
+   "filled": 0,
+   "generated": 1,
+   "net_r": 0.0,
+   "sl": 0,
+   "tp": 0
+  }
+ },
  "health": {
   "last_alert_ms": 0
  },
@@ -31,20 +92,34 @@
  "monitor": {
   "last_candle_t": 0
  },
- "msg_ids": {},
- "outbox": [],
- "recent": [],
- "scan": {
-  "last_ok_ms": 1796844638821,
-  "last_scan_ms": 1796844636721,
-  "runs": 27
+ "msg_ids": {
+  "20261209-1935-SC-S8a1f": 11407
  },
- "sent_keys": {},
+ "outbox": [],
+ "recent": [
+  {
+   "d": "SELL",
+   "e": 3760.0,
+   "k": "S:3781:83187",
+   "ts": 1796844919404
+  }
+ ],
+ "scan": {
+  "last_ok_ms": 1796844923165,
+  "last_scan_ms": 1796844919404,
+  "runs": 28
+ },
+ "sent_keys": {
+  "SIG:20261209-1935-SC-S8a1f": 1796844919404
+ },
  "shadow": {
   "closed": [],
   "keys": {
+   "SCALP:BREAKER_BLOCK:SELL:S:3781:83187": 1796844919404,
    "SCALP:FVG_CONTINUATION:SELL:S:3786:83186": 1796844636721,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3781:83187": 1796844636721
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3781:83187": 1796844636721,
+   "SCALP:UNICORN:SELL:S:3781:83187": 1796844922509,
+   "SCALP:UNICORN:SELL:S:3781:83187:v=C": 1796844919404
   },
   "open": [
    {
@@ -127,19 +202,99 @@
     "status": "PENDING",
     "tp": 3630.59,
     "variant": null
+   },
+   {
+    "cost_r": 0.052,
+    "created_iso": "2026-12-09T19:35:19Z",
+    "created_ms": 1796844919404,
+    "dir": "SELL",
+    "entry": 3758.53,
+    "expires_ms": 1796847619404,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1796845200000,
+    "grade": "B",
+    "id": "SH-2026-12-09T19:35:19Z-SC-Sb382",
+    "key": "SCALP:BREAKER_BLOCK:SELL:S:3781:83187",
+    "last_candle_t": 1796844900000,
+    "mode": "LIMIT",
+    "model": "BREAKER_BLOCK",
+    "need": 70.0,
+    "parts": {
+     "data": 4,
+     "htf": 15,
+     "ote": 3,
+     "pd": 4,
+     "rr": 5,
+     "session": 3,
+     "struct": 15,
+     "sweep": 7,
+     "zone": 15
+    },
+    "profile": "SCALP",
+    "reason": "not_best",
+    "regime": "TRENDING",
+    "rr": 2.81,
+    "score": 71.0,
+    "session": "New York",
+    "sl": 3803.92,
+    "spread": 0.3000000000001819,
+    "status": "PENDING",
+    "tp": 3630.76,
+    "variant": null
+   },
+   {
+    "cost_r": 0.054,
+    "created_iso": "2026-12-09T19:35:19Z",
+    "created_ms": 1796844919404,
+    "dir": "SELL",
+    "entry": 3760.0,
+    "expires_ms": 1796847619404,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1796845200000,
+    "grade": "B",
+    "id": "SH-2026-12-09T19:35:19Z-SC-S8217",
+    "key": "SCALP:UNICORN:SELL:S:3781:83187:v=C",
+    "last_candle_t": 1796844900000,
+    "mode": "LIMIT",
+    "model": "UNICORN",
+    "need": 70.0,
+    "parts": {
+     "data": 4,
+     "htf": 15,
+     "ote": 3,
+     "pd": 4,
+     "rr": 5,
+     "session": 3,
+     "struct": 15,
+     "sweep": 7,
+     "zone": 18
+    },
+    "profile": "SCALP",
+    "reason": "variant:C",
+    "regime": "TRENDING",
+    "rr": 2.94,
+    "score": 74.0,
+    "session": "New York",
+    "sl": 3803.92,
+    "spread": 0.3000000000001819,
+    "status": "PENDING",
+    "tp": 3630.76,
+    "variant": "C"
    }
   ]
  },
  "telegram": {
   "last_failure": "",
-  "last_signal_ok": "",
+  "last_signal_ok": "2026-12-09T19:35:19Z",
   "last_status_ok": "",
   "last_summary_ok": ""
  },
  "totals": {
   "expired": 0,
   "filled": 0,
-  "generated": 0,
+  "generated": 1,
   "gross_loss_r": 0.0,
   "gross_win_r": 0.0,
   "net_r": 0.0,
