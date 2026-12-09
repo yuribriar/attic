@@ -15,7 +15,7 @@
    "first_monitor_t": 1796805900000,
    "grade": "B",
    "id": "20261209-0840-ID-B508d",
-   "last_candle_t": 1796805600000,
+   "last_candle_t": 1796805900000,
    "mode": "LIMIT",
    "model": "OPTIMAL_TRADE_ENTRY",
    "notes": [
@@ -230,7 +230,7 @@
  "last_report_date": "",
  "last_summary_date": "2026-12-08",
  "monitor": {
-  "last_candle_t": 1796805600000
+  "last_candle_t": 1796805900000
  },
  "msg_ids": {
   "20261208-0115-SC-Sccd8": 11354,
@@ -273,9 +273,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796805927830,
-  "last_scan_ms": 1796805925644,
-  "runs": 460
+  "last_ok_ms": 1796806229665,
+  "last_scan_ms": 1796806226446,
+  "runs": 461
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
@@ -996,7 +996,7 @@
     "grade": "B",
     "id": "SH-2026-12-09T04:00:41Z-ID-B1fc2",
     "key": "INTRADAY:TURTLE_SOUP:BUY:B:3759:83183",
-    "last_candle_t": 1796805600000,
+    "last_candle_t": 1796805900000,
     "mode": "LIMIT",
     "model": "TURTLE_SOUP",
     "need": 78.0,
@@ -1037,7 +1037,7 @@
     "grade": "B",
     "id": "SH-2026-12-09T05:25:19Z-ID-Bdf87",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3747:83184",
-    "last_candle_t": 1796805600000,
+    "last_candle_t": 1796805900000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
@@ -1077,7 +1077,7 @@
     "grade": "B",
     "id": "SH-2026-12-09T05:25:19Z-ID-Bbcca",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3747:83184:v=C",
-    "last_candle_t": 1796805600000,
+    "last_candle_t": 1796805900000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70.0,
@@ -1117,7 +1117,7 @@
     "grade": "B",
     "id": "SH-2026-12-09T07:00:39Z-ID-B4729",
     "key": "INTRADAY:OPTIMAL_TRADE_ENTRY:BUY:B:3736:83184:v=C",
-    "last_candle_t": 1796805600000,
+    "last_candle_t": 1796805900000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -1158,7 +1158,7 @@
     "grade": "A",
     "id": "SH-2026-12-09T08:00:57Z-ID-Bbf3b",
     "key": "INTRADAY:TURTLE_SOUP:BUY:B:3759:83183:v=C",
-    "last_candle_t": 1796805600000,
+    "last_candle_t": 1796805900000,
     "mode": "MARKET",
     "model": "TURTLE_SOUP",
     "need": 78.0,
