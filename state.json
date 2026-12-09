@@ -151,9 +151,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796777137689,
-  "last_scan_ms": 1796777134840,
-  "runs": 365
+  "last_ok_ms": 1796777431662,
+  "last_scan_ms": 1796777428909,
+  "runs": 366
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
@@ -310,17 +310,9 @@
     "status": "EXPIRED",
     "tp": 3752.05,
     "variant": null
-   }
-  ],
-  "keys": {
-   "SCALP:BREAKER_BLOCK:BUY:B:3755:83183": 1796776230917,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3760:83183": 1796772641210,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3768:83183": 1796772320196,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3777:83183": 1796760922711,
-   "SCALP:UNICORN:BUY:B:3755:83183": 1796776230917
-  },
-  "open": [
+   },
    {
+    "cancel_reason": "price moved 54% to target without filling",
     "cost_r": 0.232,
     "created_iso": "2026-12-09T00:30:30Z",
     "created_ms": 1796776230917,
@@ -337,6 +329,7 @@
     "mode": "LIMIT",
     "model": "BREAKER_BLOCK",
     "need": 70,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 7,
@@ -349,18 +342,24 @@
      "zone": 15
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "score",
     "regime": "TRENDING",
+    "resolved_iso": "2026-12-09T00:45:00Z",
+    "resolved_ms": 1796777100000,
     "rr": 2.14,
     "score": 65.0,
     "session": "Off-hours",
     "sl": 3750.65,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3781.27,
     "variant": null
    },
    {
+    "cancel_reason": "price moved 55% to target without filling",
     "cost_r": 0.24,
     "created_iso": "2026-12-09T00:30:30Z",
     "created_ms": 1796776230917,
@@ -377,6 +376,7 @@
     "mode": "LIMIT",
     "model": "UNICORN",
     "need": 70,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 7,
@@ -389,18 +389,31 @@
      "zone": 15
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "score",
     "regime": "TRENDING",
+    "resolved_iso": "2026-12-09T00:45:00Z",
+    "resolved_ms": 1796777100000,
     "rr": 2.26,
     "score": 65.0,
     "session": "Off-hours",
     "sl": 3750.65,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3781.27,
     "variant": null
    }
-  ]
+  ],
+  "keys": {
+   "SCALP:BREAKER_BLOCK:BUY:B:3755:83183": 1796776230917,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3760:83183": 1796772641210,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3768:83183": 1796772320196,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3777:83183": 1796760922711,
+   "SCALP:UNICORN:BUY:B:3755:83183": 1796776230917
+  },
+  "open": []
  },
  "telegram": {
   "last_failure": "",
