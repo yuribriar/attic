@@ -151,9 +151,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796782825252,
-  "last_scan_ms": 1796782822990,
-  "runs": 384
+  "last_ok_ms": 1796783123796,
+  "last_scan_ms": 1796783121559,
+  "runs": 385
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
@@ -498,22 +498,9 @@
     "status": "SL",
     "tp": 3776.51,
     "variant": null
-   }
-  ],
-  "keys": {
-   "SCALP:BREAKER_BLOCK:BUY:B:3755:83183": 1796776230917,
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3755:83183": 1796778040888,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3760:83183": 1796772641210,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3770:83184": 1796782525405,
-   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3751:83183": 1796778319758,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3768:83183": 1796772320196,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3772:83184": 1796782525405,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3777:83183": 1796760922711,
-   "SCALP:TURTLE_SOUP:SELL:S:3770:83184": 1796782525405,
-   "SCALP:UNICORN:BUY:B:3755:83183": 1796776230917
-  },
-  "open": [
+   },
    {
+    "cancel_reason": "price moved 65% to target without filling",
     "cost_r": 0.23,
     "created_iso": "2026-12-09T02:15:25Z",
     "created_ms": 1796782525405,
@@ -530,6 +517,7 @@
     "mode": "LIMIT",
     "model": "TURTLE_SOUP",
     "need": 70,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 7,
@@ -543,18 +531,24 @@
      "zone": 7
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "score",
     "regime": "TRENDING",
+    "resolved_iso": "2026-12-09T02:20:00Z",
+    "resolved_ms": 1796782800000,
     "rr": 2.6,
     "score": 57.0,
     "session": "Asian",
     "sl": 3772.28,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3736.91,
     "variant": null
    },
    {
+    "cancel_reason": "price moved 65% to target without filling",
     "cost_r": 0.23,
     "created_iso": "2026-12-09T02:15:25Z",
     "created_ms": 1796782525405,
@@ -571,6 +565,7 @@
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 7,
@@ -584,18 +579,24 @@
      "zone": 7
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "score",
     "regime": "TRENDING",
+    "resolved_iso": "2026-12-09T02:20:00Z",
+    "resolved_ms": 1796782800000,
     "rr": 2.6,
     "score": 55.0,
     "session": "Asian",
     "sl": 3772.28,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3736.91,
     "variant": null
    },
    {
+    "cancel_reason": "price moved 63% to target without filling",
     "cost_r": 0.184,
     "created_iso": "2026-12-09T02:15:25Z",
     "created_ms": 1796782525405,
@@ -612,6 +613,7 @@
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 7,
@@ -625,18 +627,36 @@
      "zone": 12
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "score",
     "regime": "TRENDING",
+    "resolved_iso": "2026-12-09T02:20:00Z",
+    "resolved_ms": 1796782800000,
     "rr": 1.99,
     "score": 50.0,
     "session": "Asian",
     "sl": 3773.58,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3736.91,
     "variant": null
    }
-  ]
+  ],
+  "keys": {
+   "SCALP:BREAKER_BLOCK:BUY:B:3755:83183": 1796776230917,
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3755:83183": 1796778040888,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3760:83183": 1796772641210,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3770:83184": 1796782525405,
+   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3751:83183": 1796778319758,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3768:83183": 1796772320196,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3772:83184": 1796782525405,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3777:83183": 1796760922711,
+   "SCALP:TURTLE_SOUP:SELL:S:3770:83184": 1796782525405,
+   "SCALP:UNICORN:BUY:B:3755:83183": 1796776230917
+  },
+  "open": []
  },
  "telegram": {
   "last_failure": "",
