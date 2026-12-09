@@ -1,5 +1,56 @@
 {
- "active": [],
+ "active": [
+  {
+   "atr_stf": 15.288,
+   "cost_r": 0.194,
+   "created_iso": "2026-12-09T05:00:59Z",
+   "created_ms": 1796792459245,
+   "delivered": true,
+   "dir": "BUY",
+   "entry": 3765.75,
+   "event_key": "B:3759:83183",
+   "expires_ms": 1796803259245,
+   "filled": false,
+   "filled_ms": null,
+   "first_monitor_t": 1796792700000,
+   "grade": "A",
+   "id": "20261209-0500-ID-B1dab",
+   "last_candle_t": 1796792400000,
+   "mode": "LIMIT",
+   "model": "LIQ_SWEEP_MSS_FVG",
+   "notes": [
+    "HTF aligned",
+    "NY_L external sweep @ 3758.70",
+    "MSS with displacement 1.6xATR",
+    "inducement taken",
+    "zone FVG"
+   ],
+   "parts": {
+    "data": 4,
+    "htf": 15,
+    "induce": 3,
+    "ote": 6,
+    "pd": 6,
+    "rr": 5,
+    "session": 0,
+    "struct": 16,
+    "sweep": 14,
+    "zone": 13
+   },
+   "profile": "INTRADAY",
+   "regime": "TRENDING",
+   "risk": 13.81,
+   "rr": 2.58,
+   "score": 82.0,
+   "session": "Off-hours",
+   "sl": 3751.94,
+   "spread": 0.09999999999990905,
+   "status": "PENDING",
+   "target": "PDH@3802.30",
+   "tg_msg_id": 11384,
+   "tp": 3801.4
+  }
+ ],
  "adaptive": {
   "adapt_n": 1,
   "history": [],
@@ -50,6 +101,7 @@
   }
  },
  "cooldowns": {
+  "INTRADAY:BUY": 1796796059245,
   "SCALP:SELL": 1796735721067
  },
  "created": "2026-12-07T18:13:59Z",
@@ -60,6 +112,14 @@
    "generated": 3,
    "net_r": -1.0,
    "sl": 1,
+   "tp": 0
+  },
+  "2026-12-09": {
+   "expired": 0,
+   "filled": 0,
+   "generated": 1,
+   "net_r": 0.0,
+   "sl": 0,
    "tp": 0
   }
  },
@@ -127,7 +187,8 @@
  "msg_ids": {
   "20261208-0115-SC-Sccd8": 11354,
   "20261208-1230-SC-S8312": 11366,
-  "20261208-1255-SC-S6558": 11369
+  "20261208-1255-SC-S6558": 11369,
+  "20261209-0500-ID-B1dab": 11384
  },
  "outbox": [],
  "recent": [
@@ -148,12 +209,18 @@
    "e": 3778.85,
    "k": "S:3785:83181",
    "ts": 1796734521067
+  },
+  {
+   "d": "BUY",
+   "e": 3765.75,
+   "k": "B:3759:83183",
+   "ts": 1796792459245
   }
  ],
  "scan": {
-  "last_ok_ms": 1796792121683,
-  "last_scan_ms": 1796792119287,
-  "runs": 414
+  "last_ok_ms": 1796792461715,
+  "last_scan_ms": 1796792459245,
+  "runs": 415
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
@@ -163,6 +230,7 @@
   "SIG:20261208-0115-SC-Sccd8": 1796692524272,
   "SIG:20261208-1230-SC-S8312": 1796733033260,
   "SIG:20261208-1255-SC-S6558": 1796734521067,
+  "SIG:20261209-0500-ID-B1dab": 1796792459245,
   "SUMMARY:2026-12-08": 1796743845716
  },
  "shadow": {
@@ -645,6 +713,8 @@
    }
   ],
   "keys": {
+   "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3759:83183": 1796792460824,
+   "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3759:83183:v=C": 1796792459245,
    "INTRADAY:TURTLE_SOUP:BUY:B:3759:83183": 1796788841544,
    "SCALP:BREAKER_BLOCK:BUY:B:3755:83183": 1796776230917,
    "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3755:83183": 1796778040888,
@@ -671,7 +741,7 @@
     "grade": "B",
     "id": "SH-2026-12-09T04:00:41Z-ID-B1fc2",
     "key": "INTRADAY:TURTLE_SOUP:BUY:B:3759:83183",
-    "last_candle_t": 1796791800000,
+    "last_candle_t": 1796792100000,
     "mode": "LIMIT",
     "model": "TURTLE_SOUP",
     "need": 78.0,
@@ -698,19 +768,60 @@
     "status": "PENDING",
     "tp": 3823.16,
     "variant": null
+   },
+   {
+    "cost_r": 0.194,
+    "created_iso": "2026-12-09T05:00:59Z",
+    "created_ms": 1796792459245,
+    "dir": "BUY",
+    "entry": 3765.75,
+    "expires_ms": 1796803259245,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1796792700000,
+    "grade": "A",
+    "id": "SH-2026-12-09T05:00:59Z-ID-Bc1ec",
+    "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3759:83183:v=C",
+    "last_candle_t": 1796792400000,
+    "mode": "LIMIT",
+    "model": "LIQ_SWEEP_MSS_FVG",
+    "need": 70.0,
+    "parts": {
+     "data": 4,
+     "htf": 15,
+     "induce": 3,
+     "ote": 6,
+     "pd": 6,
+     "rr": 5,
+     "session": 0,
+     "struct": 16,
+     "sweep": 14,
+     "zone": 13
+    },
+    "profile": "INTRADAY",
+    "reason": "variant:C",
+    "regime": "TRENDING",
+    "rr": 2.58,
+    "score": 82.0,
+    "session": "Off-hours",
+    "sl": 3751.94,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3801.4,
+    "variant": "C"
    }
   ]
  },
  "telegram": {
   "last_failure": "",
-  "last_signal_ok": "2026-12-08T12:55:21Z",
+  "last_signal_ok": "2026-12-09T05:00:59Z",
   "last_status_ok": "2026-12-08T13:55:21Z",
   "last_summary_ok": "2026-12-08T15:30:45Z"
  },
  "totals": {
   "expired": 2,
   "filled": 1,
-  "generated": 3,
+  "generated": 4,
   "gross_loss_r": 1.0,
   "gross_win_r": 0.0,
   "net_r": -1.0,
