@@ -151,9 +151,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796778628909,
-  "last_scan_ms": 1796778626821,
-  "runs": 370
+  "last_ok_ms": 1796778926523,
+  "last_scan_ms": 1796778923647,
+  "runs": 371
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
@@ -451,18 +451,7 @@
     "status": "SL",
     "tp": 3781.26,
     "variant": null
-   }
-  ],
-  "keys": {
-   "SCALP:BREAKER_BLOCK:BUY:B:3755:83183": 1796776230917,
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3755:83183": 1796778040888,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3760:83183": 1796772641210,
-   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3751:83183": 1796778319758,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3768:83183": 1796772320196,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3777:83183": 1796760922711,
-   "SCALP:UNICORN:BUY:B:3755:83183": 1796776230917
-  },
-  "open": [
+   },
    {
     "cost_r": 0.315,
     "created_iso": "2026-12-09T01:05:19Z",
@@ -470,8 +459,8 @@
     "dir": "BUY",
     "entry": 3757.42,
     "expires_ms": 1796781019758,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1796778600000,
     "first_monitor_t": 1796778600000,
     "grade": "C",
     "id": "SH-2026-12-09T01:05:19Z-SC-B38ef",
@@ -480,6 +469,7 @@
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": null,
+    "outcome": "SL",
     "parts": {
      "data": 2,
      "htf": 7,
@@ -493,18 +483,33 @@
      "zone": 12
     },
     "profile": "SCALP",
+    "r": -1.286,
+    "r_gross": -1.0,
+    "r_net": -1.286,
     "reason": "gate:cost",
     "regime": "TRENDING",
+    "resolved_iso": "2026-12-09T01:14:59Z",
+    "resolved_ms": 1796778899999,
     "rr": 2.66,
     "score": 56.0,
     "session": "Asian",
     "sl": 3750.24,
     "spread": 0.1000000000003638,
-    "status": "PENDING",
+    "status": "SL",
     "tp": 3776.51,
     "variant": null
    }
-  ]
+  ],
+  "keys": {
+   "SCALP:BREAKER_BLOCK:BUY:B:3755:83183": 1796776230917,
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3755:83183": 1796778040888,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3760:83183": 1796772641210,
+   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3751:83183": 1796778319758,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3768:83183": 1796772320196,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3777:83183": 1796760922711,
+   "SCALP:UNICORN:BUY:B:3755:83183": 1796776230917
+  },
+  "open": []
  },
  "telegram": {
   "last_failure": "",
