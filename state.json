@@ -65,8 +65,7 @@
   }
  },
  "cooldowns": {
-  "INTRADAY:BUY": 1796809226466,
-  "SCALP:SELL": 1796735721067
+  "INTRADAY:BUY": 1796809226466
  },
  "created": "2026-12-07T18:13:59Z",
  "daily": {
@@ -259,9 +258,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796821830050,
-  "last_scan_ms": 1796821827960,
-  "runs": 513
+  "last_ok_ms": 1796822128052,
+  "last_scan_ms": 1796822125840,
+  "runs": 514
  },
  "sent_keys": {
   "20261208-0115-SC-Sccd8:FILLED": 1796693133615,
@@ -1031,7 +1030,7 @@
     "grade": "B",
     "id": "SH-2026-12-09T04:00:41Z-ID-B1fc2",
     "key": "INTRADAY:TURTLE_SOUP:BUY:B:3759:83183",
-    "last_candle_t": 1796821500000,
+    "last_candle_t": 1796821800000,
     "mode": "LIMIT",
     "model": "TURTLE_SOUP",
     "need": 78.0,
@@ -1072,7 +1071,7 @@
     "grade": "B",
     "id": "SH-2026-12-09T05:25:19Z-ID-Bdf87",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3747:83184",
-    "last_candle_t": 1796821500000,
+    "last_candle_t": 1796821800000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
@@ -1112,7 +1111,7 @@
     "grade": "B",
     "id": "SH-2026-12-09T05:25:19Z-ID-Bbcca",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3747:83184:v=C",
-    "last_candle_t": 1796821500000,
+    "last_candle_t": 1796821800000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70.0,
@@ -1152,7 +1151,7 @@
     "grade": "A",
     "id": "SH-2026-12-09T08:00:57Z-ID-Bbf3b",
     "key": "INTRADAY:TURTLE_SOUP:BUY:B:3759:83183:v=C",
-    "last_candle_t": 1796821500000,
+    "last_candle_t": 1796821800000,
     "mode": "MARKET",
     "model": "TURTLE_SOUP",
     "need": 78.0,
