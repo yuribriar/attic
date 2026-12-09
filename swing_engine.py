@@ -33,7 +33,9 @@ except ImportError:  # pragma: no cover
 # 1.3.0  #4 pending LIMIT invalidation, tighter expiries | #5 cost model (r_gross / r_net) | #6 volatility spike guard + news blackouts
 #        #7 market-hours windows (--diagnose-hours) | #8 regime-aware model rules | #9 shadow-only structure variants B/C/D
 #        #10 explicit LIMIT/MARKET message, MARKET_AS_LIMIT. Gated candidates are paper-tracked as "gate:<name>" / "variant:<name>".
-VERSION = "1.3.0"
+# 1.3.1  flush-safe stop loss (wider buffer, beyond nearby liquidity pools + round numbers) | LIMIT entry nudged toward market
+#        (still inside the zone, discount/premium and model rules). Revert by setting SL_FLUSH_SAFE / ENTRY_NEAR_ENABLED = False.
+VERSION = "1.3.1"
 HL_URL = "https://api.hyperliquid.xyz/info"
 HL_DEX = "xyz"
 HL_COIN_HINT = "xyz:GOLD"
@@ -69,6 +71,20 @@ ADAPT_DECAY_MS = 24 * 3600_000   # a raised score offset relaxes by 1 point per 
 PENDING_CANCEL_ENABLED = True    # master toggle for invalidating (cancelling) unfilled LIMIT signals / shadows
 PENDING_CANCEL_PROGRESS = 0.5    # cancel if price travelled >= this fraction of entry->TP without filling
 PENDING_CANCEL_ON_STRUCTURE = True   # cancel on an opposing MSS/BOS + displacement on the execution TF (ttf)
+
+# --- 1.3.1 flush-safe stop loss ---
+SL_FLUSH_SAFE = True             # False: legacy stop (0.2 x ATR + spread beyond the zone/anchor)
+SL_BUFFER_ATR = 0.45             # buffer beyond the structural invalidation, x ATR(stf)   (legacy: 0.2)
+SL_SPREAD_MULT = 2.0             # spread multiples added to the buffer                    (legacy: 1.0)
+SL_LIQ_PAD_ATR = 0.25            # stop must sit at least this x ATR(stf) (+ spread) beyond any nearby liquidity pool
+SL_LIQ_SCAN_ATR = 1.0            # pools up to this x ATR(stf) beyond the stop are treated as a flush target
+SL_ROUND_STEP = 10.0             # stops resting on these round numbers attract stop hunts; keep clear of them
+SL_ROUND_PAD = 0.6               # price units kept clear of a round number
+
+# --- 1.3.1 LIMIT entry nearer to market ---
+ENTRY_NEAR_ENABLED = True        # False: LIMIT entry stays at the zone CE / refined entry
+ENTRY_NEAR_FRAC = 0.5            # move the entry this fraction of the way from its original price to the zone's near edge
+ENTRY_NEAR_MAX_ATR = 0.35        # ...but never more than this x ATR(stf) closer than the original entry
 
 # --- #5 cost model ---  (fees as supplied by the operator; 1 bps = 0.01%)
 COST_MODEL_ENABLED = True        # False: r_net = r_gross and no cost gate
@@ -152,16 +168,17 @@ TF_FETCH = {"5m": 700, "15m": 700, "1h": 600, "4h": 400, "1d": 150}
 STALE_MAX_MS = {"5m": 25 * 60_000, "15m": 50 * 60_000, "1h": 210 * 60_000,
                 "4h": 9 * 3600_000, "1d": 50 * 3600_000}
 
+# max_risk_atr raised 0.5 in 1.3.1 (SCALP 3.5 / INTRADAY 3.0 / DAYTRADE 2.5 before) to make room for the flush-safe stop.
 # pending_expiry_min tightened in 1.3.0 (#4). Previous values: SCALP 60 / INTRADAY 240 / DAYTRADE 720 - revert here if needed.
 PROFILES = {
     "SCALP": dict(htf="1h", stf="15m", ttf="5m", enabled=True, cooldown_min=20,
-                  pending_expiry_min=45, max_hold_min=240, max_entry_dist_atr=1.6, max_risk_atr=3.5,
+                  pending_expiry_min=45, max_hold_min=240, max_entry_dist_atr=1.6, max_risk_atr=4.0,
                   min_risk_atr=0.45, max_tp_atr=12.0, sweep_lb=32, setup_age=16, mss_window=8),
     "INTRADAY": dict(htf="4h", stf="1h", ttf="15m", enabled=True, cooldown_min=60,
-                     pending_expiry_min=180, max_hold_min=720, max_entry_dist_atr=1.6, max_risk_atr=3.0,
+                     pending_expiry_min=180, max_hold_min=720, max_entry_dist_atr=1.6, max_risk_atr=3.5,
                      min_risk_atr=0.45, max_tp_atr=10.0, sweep_lb=30, setup_age=14, mss_window=6),
     "DAYTRADE": dict(htf="1d", stf="4h", ttf="1h", enabled=True, cooldown_min=180,
-                     pending_expiry_min=480, max_hold_min=2880, max_entry_dist_atr=1.5, max_risk_atr=2.5,
+                     pending_expiry_min=480, max_hold_min=2880, max_entry_dist_atr=1.5, max_risk_atr=3.0,
                      min_risk_atr=0.40, max_tp_atr=8.0, sweep_lb=24, setup_age=10, mss_window=5),
 }
 PROFILE_CODE = {"SCALP": "SC", "INTRADAY": "ID", "DAYTRADE": "DT"}
@@ -1304,6 +1321,59 @@ def net_r(o: dict, outcome: str, r_gross: float, ts: int) -> float:
         return round(r_gross, 3)
 
 
+def flush_safe_sl(ctx, d, base, entry):
+    """Stop beyond the structural invalidation `base`, a volatility buffer, any nearby unswept liquidity pool the stop
+    could be flushed into, and round numbers. It only ever moves AWAY from entry."""
+    a_s, sp = ctx["stf"]["a"], ctx["spread"] or 0.0
+    if not SL_FLUSH_SAFE:
+        return base - (0.2 * a_s + sp) * d
+    sl = base - (SL_BUFFER_ATR * a_s + SL_SPREAD_MULT * sp) * d
+    pad, reach = SL_LIQ_PAD_ATR * a_s + sp, SL_LIQ_SCAN_ATR * a_s
+    want = "SSL" if d == 1 else "BSL"
+    for _ in range(4):
+        moved = False
+        for lv in ctx["levels"]:
+            if lv["side"] != want or lv.get("fp") is not None:
+                continue
+            p = lv["price"]
+            if (entry - p) * d <= 0:
+                continue                      # pool is not on the stop side of entry
+            gap = (sl - p) * d                # > 0: stop sits on the entry side of the pool
+            if -pad < gap <= reach:           # stop is inside / just short of the pool's sweep reach
+                sl = p - pad * d
+                moved = True
+        if SL_ROUND_STEP > 0:
+            r = round(sl / SL_ROUND_STEP) * SL_ROUND_STEP
+            if abs(sl - r) < SL_ROUND_PAD:
+                sl = r - SL_ROUND_PAD * d
+                moved = True
+        if not moved:
+            break
+    return sl
+
+
+def nearer_entry(ctx, model, zone, d, entry, eq, dealing):
+    """Nudge a LIMIT entry toward market so it fills more easily, without leaving the zone, discount/premium,
+    the OTE band (models that define their own entry) or the PO3 daily-open rule."""
+    if not ENTRY_NEAR_ENABLED:
+        return entry
+    a_s, a_t, mid = ctx["stf"]["a"], ctx["ttf"]["a"], ctx["price"]
+    prox = min(zone["hi"], eq) if d == 1 else max(zone["lo"], eq)          # near edge, capped at equilibrium
+    if "entry" in zone:                                                    # OTE / ICT_2022: stay inside the OTE band
+        ob_lo, ob_hi = ote_band(dealing, d)
+        prox = min(prox, ob_hi) if d == 1 else max(prox, ob_lo)
+    op = ctx.get("daily_open")
+    if model == "POWER_OF_THREE" and op:                                   # entry must stay beyond the daily open
+        prox = min(prox, op - 0.1 * a_t) if d == 1 else max(prox, op + 0.1 * a_t)
+    if (prox - entry) * d <= 0:
+        return entry
+    step = min(ENTRY_NEAR_FRAC * (prox - entry) * d, ENTRY_NEAR_MAX_ATR * a_s)
+    new = entry + step * d
+    new = min(new, mid - 0.12 * a_t) if d == 1 else max(new, mid + 0.12 * a_t)   # stay a true limit, off market
+    new = max(new, entry) if d == 1 else min(new, entry)                         # never farther than the original
+    return new
+
+
 def assemble(ctx, model, d, zone, anchor, dealing, parts, key, notes, extra=(), tf_zone_vol=False):
     cfg, a_s, a_t = ctx["cfg"], ctx["stf"]["a"], ctx["ttf"]["a"]
     mid, sp = ctx["price"], ctx["spread"] or 0.0
@@ -1342,14 +1412,17 @@ def assemble(ctx, model, d, zone, anchor, dealing, parts, key, notes, extra=(), 
         else:
             market_blocked = True
     if mode == "LIMIT":
+        new_entry = nearer_entry(ctx, model, zone, d, entry, eq, dealing)
+        if abs(new_entry - entry) > 1e-9:
+            notes = notes + [f"limit nudged {abs(new_entry - entry):.2f} closer to market"]
+            entry = new_entry
         dist = (mid - entry) * d
         if dist < 0.1 * a_t:
             return rej(ctx, "limit entry too close to market")
         if dist > cfg["max_entry_dist_atr"] * a_s:
             return rej(ctx, "entry too far from price")
-    buf = 0.2 * a_s + sp
     base = min(anchor, zone["lo"]) if d == 1 else max(anchor, zone["hi"])
-    sl = base - buf * d
+    sl = flush_safe_sl(ctx, d, base, entry)
     min_r = cfg["min_risk_atr"] * a_s
     if abs(entry - sl) < min_r:
         sl = entry - min_r * d
