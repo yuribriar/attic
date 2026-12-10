@@ -120,9 +120,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796926528621,
-  "last_scan_ms": 1796926526117,
-  "runs": 300
+  "last_ok_ms": 1796926834544,
+  "last_scan_ms": 1796926831900,
+  "runs": 301
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -389,7 +389,7 @@
     "grade": "C",
     "id": "SH-2026-12-10T16:00:40Z-ID-Sa79d",
     "key": "INTRADAY:JUDAS_SWING:SELL:S:3791:83190",
-    "last_candle_t": 1796926200000,
+    "last_candle_t": 1796926500000,
     "mode": "LIMIT",
     "model": "JUDAS_SWING",
     "need": 70,
@@ -430,7 +430,7 @@
     "grade": "C",
     "id": "SH-2026-12-10T17:00:44Z-ID-Sb466",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:SELL:S:3791:83190",
-    "last_candle_t": 1796926200000,
+    "last_candle_t": 1796926500000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
