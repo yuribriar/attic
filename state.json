@@ -120,9 +120,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796921426711,
-  "last_scan_ms": 1796921424185,
-  "runs": 283
+  "last_ok_ms": 1796921725994,
+  "last_scan_ms": 1796921723590,
+  "runs": 284
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -388,7 +388,7 @@
     "grade": "C",
     "id": "SH-2026-12-10T16:00:40Z-ID-Sa79d",
     "key": "INTRADAY:JUDAS_SWING:SELL:S:3791:83190",
-    "last_candle_t": 1796921100000,
+    "last_candle_t": 1796921400000,
     "mode": "LIMIT",
     "model": "JUDAS_SWING",
     "need": 70,
