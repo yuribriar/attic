@@ -118,9 +118,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1796965245423,
-  "last_scan_ms": 1796965243545,
-  "runs": 429
+  "last_ok_ms": 1796965523068,
+  "last_scan_ms": 1796965520680,
+  "runs": 430
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -454,16 +454,9 @@
     "status": "EXPIRED",
     "tp": 3631.43,
     "variant": null
-   }
-  ],
-  "keys": {
-   "INTRADAY:JUDAS_SWING:SELL:S:3791:83190": 1796918440165,
-   "INTRADAY:LIQ_SWEEP_MSS_FVG:SELL:S:3791:83190": 1796922044637,
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3782:83189": 1796910030096,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3682:83192": 1796965243545
-  },
-  "open": [
+   },
    {
+    "cancel_reason": "opposing bullish MSS/BOS on 5m after signal",
     "cost_r": 0.098,
     "created_iso": "2026-12-11T05:00:43Z",
     "created_ms": 1796965243545,
@@ -480,6 +473,7 @@
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 15,
@@ -493,18 +487,30 @@
      "zone": 9
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "score",
     "regime": "RANGING",
+    "resolved_iso": "2026-12-11T05:05:00Z",
+    "resolved_ms": 1796965500000,
     "rr": 4.2,
     "score": 62.0,
     "session": "Off-hours",
     "sl": 3690.78,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3572.43,
     "variant": null
    }
-  ]
+  ],
+  "keys": {
+   "INTRADAY:JUDAS_SWING:SELL:S:3791:83190": 1796918440165,
+   "INTRADAY:LIQ_SWEEP_MSS_FVG:SELL:S:3791:83190": 1796922044637,
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3782:83189": 1796910030096,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3682:83192": 1796965243545
+  },
+  "open": []
  },
  "telegram": {
   "last_failure": "",
