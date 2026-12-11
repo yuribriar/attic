@@ -15,7 +15,7 @@
    "first_monitor_t": 1796976900000,
    "grade": "B",
    "id": "20261211-0810-DT-Sce44",
-   "last_candle_t": 1797002700000,
+   "last_candle_t": 1797003000000,
    "mode": "LIMIT",
    "model": "OPTIMAL_TRADE_ENTRY",
    "notes": [
@@ -213,7 +213,7 @@
  "last_report_date": "",
  "last_summary_date": "2026-12-11",
  "monitor": {
-  "last_candle_t": 1797002700000
+  "last_candle_t": 1797003000000
  },
  "msg_ids": {
   "20261209-1935-SC-S8a1f": 11407,
@@ -242,9 +242,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797003040716,
-  "last_scan_ms": 1797003037201,
-  "runs": 555
+  "last_ok_ms": 1797003322074,
+  "last_scan_ms": 1797003319033,
+  "runs": 556
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -641,7 +641,9 @@
    "SCALP:FVG_CONTINUATION:SELL:S:3734:83194": 1797002732224,
    "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3682:83192": 1796965243545,
    "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3734:83194": 1797003039939,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3734:83194:v=C": 1797003037201
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3734:83194:v=C": 1797003037201,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3740:83193:v=B": 1797003319033,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3740:83193:v=D": 1797003319033
   },
   "open": [
    {
@@ -657,7 +659,7 @@
     "grade": "B",
     "id": "SH-2026-12-11T08:10:23Z-DT-Se52a",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3853:83187:v=B",
-    "last_candle_t": 1797002700000,
+    "last_candle_t": 1797003000000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -698,7 +700,7 @@
     "grade": "B",
     "id": "SH-2026-12-11T08:10:23Z-DT-S56b4",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3853:83187:v=C",
-    "last_candle_t": 1797002700000,
+    "last_candle_t": 1797003000000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -739,7 +741,7 @@
     "grade": "B",
     "id": "SH-2026-12-11T08:10:23Z-DT-Sf35f",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3853:83187:v=D",
-    "last_candle_t": 1797002700000,
+    "last_candle_t": 1797003000000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -780,7 +782,7 @@
     "grade": "C",
     "id": "SH-2026-12-11T15:25:32Z-SC-S252c",
     "key": "SCALP:FVG_CONTINUATION:SELL:S:3734:83194",
-    "last_candle_t": 1797002700000,
+    "last_candle_t": 1797003000000,
     "mode": "LIMIT",
     "model": "FVG_CONTINUATION",
     "need": 70,
@@ -847,6 +849,88 @@
     "status": "PENDING",
     "tp": 3663.47,
     "variant": "C"
+   },
+   {
+    "cost_r": 0.094,
+    "created_iso": "2026-12-11T15:35:19Z",
+    "created_ms": 1797003319033,
+    "dir": "SELL",
+    "entry": 3721.34,
+    "expires_ms": 1797006019033,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797003600000,
+    "grade": "B",
+    "id": "SH-2026-12-11T15:35:19Z-SC-S7dde",
+    "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3740:83193:v=B",
+    "last_candle_t": 1797003300000,
+    "mode": "LIMIT",
+    "model": "OPTIMAL_TRADE_ENTRY",
+    "need": 70.0,
+    "parts": {
+     "data": 4,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "poi": 4,
+     "rr": 5,
+     "session": 5,
+     "struct": 15,
+     "sweep": 0,
+     "zone": 12
+    },
+    "profile": "SCALP",
+    "reason": "variant:B",
+    "regime": "RANGING",
+    "rr": 2.41,
+    "score": 72.0,
+    "session": "London/NY Overlap",
+    "sl": 3745.31,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3663.49,
+    "variant": "B"
+   },
+   {
+    "cost_r": 0.094,
+    "created_iso": "2026-12-11T15:35:19Z",
+    "created_ms": 1797003319033,
+    "dir": "SELL",
+    "entry": 3721.34,
+    "expires_ms": 1797006019033,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797003600000,
+    "grade": "B",
+    "id": "SH-2026-12-11T15:35:19Z-SC-S1a83",
+    "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3740:83193:v=D",
+    "last_candle_t": 1797003300000,
+    "mode": "LIMIT",
+    "model": "OPTIMAL_TRADE_ENTRY",
+    "need": 70.0,
+    "parts": {
+     "data": 4,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "poi": 4,
+     "rr": 5,
+     "session": 5,
+     "struct": 15,
+     "sweep": 0,
+     "zone": 12
+    },
+    "profile": "SCALP",
+    "reason": "variant:D",
+    "regime": "RANGING",
+    "rr": 2.41,
+    "score": 72.0,
+    "session": "London/NY Overlap",
+    "sl": 3745.31,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3663.49,
+    "variant": "D"
    }
   ]
  },
