@@ -221,9 +221,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797025824135,
-  "last_scan_ms": 1797025821036,
-  "runs": 631
+  "last_ok_ms": 1797026443163,
+  "last_scan_ms": 1797026441223,
+  "runs": 632
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -941,6 +941,54 @@
     "status": "EXPIRED",
     "tp": 3663.49,
     "variant": "D"
+   },
+   {
+    "cancel_reason": "opposing bullish MSS/BOS on 1h after signal",
+    "cost_r": 0.035,
+    "created_iso": "2026-12-11T20:10:28Z",
+    "created_ms": 1797019828157,
+    "dir": "SELL",
+    "entry": 3781.18,
+    "expires_ms": 1797048628157,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797020100000,
+    "grade": "C",
+    "id": "SH-2026-12-11T20:10:28Z-DT-S000d",
+    "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3853:83187",
+    "last_candle_t": 1797026100000,
+    "mode": "LIMIT",
+    "model": "OPTIMAL_TRADE_ENTRY",
+    "need": 70,
+    "outcome": "EXPIRED",
+    "parts": {
+     "data": 2,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "poi": 4,
+     "rr": 5,
+     "session": 0,
+     "struct": 15,
+     "sweep": 0,
+     "zone": 9
+    },
+    "profile": "DAYTRADE",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
+    "reason": "score",
+    "regime": "RANGING",
+    "resolved_iso": "2026-12-11T22:00:00Z",
+    "resolved_ms": 1797026400000,
+    "rr": 2.7,
+    "score": 62.0,
+    "session": "New York",
+    "sl": 3910.6,
+    "spread": 0.1000000000003638,
+    "status": "EXPIRED",
+    "tp": 3431.13,
+    "variant": null
    }
   ],
   "keys": {
@@ -955,49 +1003,7 @@
    "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3740:83193:v=B": 1797003319033,
    "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3740:83193:v=D": 1797003319033
   },
-  "open": [
-   {
-    "cost_r": 0.035,
-    "created_iso": "2026-12-11T20:10:28Z",
-    "created_ms": 1797019828157,
-    "dir": "SELL",
-    "entry": 3781.18,
-    "expires_ms": 1797048628157,
-    "filled": false,
-    "filled_ms": null,
-    "first_monitor_t": 1797020100000,
-    "grade": "C",
-    "id": "SH-2026-12-11T20:10:28Z-DT-S000d",
-    "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3853:83187",
-    "last_candle_t": 1797025500000,
-    "mode": "LIMIT",
-    "model": "OPTIMAL_TRADE_ENTRY",
-    "need": 70,
-    "parts": {
-     "data": 2,
-     "htf": 15,
-     "ote": 6,
-     "pd": 6,
-     "poi": 4,
-     "rr": 5,
-     "session": 0,
-     "struct": 15,
-     "sweep": 0,
-     "zone": 9
-    },
-    "profile": "DAYTRADE",
-    "reason": "score",
-    "regime": "RANGING",
-    "rr": 2.7,
-    "score": 62.0,
-    "session": "New York",
-    "sl": 3910.6,
-    "spread": 0.1000000000003638,
-    "status": "PENDING",
-    "tp": 3431.13,
-    "variant": null
-   }
-  ]
+  "open": []
  },
  "telegram": {
   "last_failure": "",
