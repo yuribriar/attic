@@ -50,7 +50,6 @@
   }
  },
  "cooldowns": {
-  "DAYTRADE:SELL": 1796987423812,
   "SCALP:SELL": 1797004237201
  },
  "created": "2026-12-09T17:20:25Z",
@@ -221,9 +220,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797073523814,
-  "last_scan_ms": 1797073520706,
-  "runs": 789
+  "last_ok_ms": 1797073832321,
+  "last_scan_ms": 1797073830265,
+  "runs": 790
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
