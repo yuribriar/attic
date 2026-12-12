@@ -218,9 +218,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797105923026,
-  "last_scan_ms": 1797105920025,
-  "runs": 897
+  "last_ok_ms": 1797106230173,
+  "last_scan_ms": 1797106228358,
+  "runs": 898
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -989,9 +989,7 @@
     "variant": null
    }
   ],
-  "keys": {
-   "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3853:83187": 1797019828157
-  },
+  "keys": {},
   "open": []
  },
  "telegram": {
