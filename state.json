@@ -218,9 +218,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797117920453,
-  "last_scan_ms": 1797117918193,
-  "runs": 937
+  "last_ok_ms": 1797118234600,
+  "last_scan_ms": 1797118231586,
+  "runs": 938
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -989,8 +989,51 @@
     "variant": null
    }
   ],
-  "keys": {},
-  "open": []
+  "keys": {
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3732:83199": 1797118231586
+  },
+  "open": [
+   {
+    "cost_r": 1.69,
+    "created_iso": "2026-12-12T23:30:31Z",
+    "created_ms": 1797118231586,
+    "dir": "SELL",
+    "entry": 3731.48,
+    "expires_ms": 1797120931586,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797118500000,
+    "grade": "B",
+    "id": "SH-2026-12-12T23:30:31Z-SC-S0913",
+    "key": "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3732:83199",
+    "last_candle_t": 1797118200000,
+    "mode": "LIMIT",
+    "model": "LIQ_SWEEP_MSS_FVG",
+    "need": null,
+    "parts": {
+     "data": 0,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "rr": 5,
+     "session": 0,
+     "struct": 18,
+     "sweep": 12,
+     "zone": 10
+    },
+    "profile": "SCALP",
+    "reason": "gate:cost",
+    "regime": "RANGING",
+    "rr": 2.34,
+    "score": 72.0,
+    "session": "Off-hours",
+    "sl": 3732.81,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3728.37,
+    "variant": null
+   }
+  ]
  },
  "telegram": {
   "last_failure": "",
