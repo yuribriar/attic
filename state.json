@@ -187,7 +187,7 @@
   }
  ],
  "last_report_date": "",
- "last_summary_date": "2026-12-12",
+ "last_summary_date": "2026-12-13",
  "monitor": {
   "last_candle_t": 1797005400000
  },
@@ -218,9 +218,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797175527319,
-  "last_scan_ms": 1797175525456,
-  "runs": 1129
+  "last_ok_ms": 1797175834855,
+  "last_scan_ms": 1797175832985,
+  "runs": 1130
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -232,7 +232,8 @@
   "SIG:20261211-1530-SC-S9405": 1797003037201,
   "SUMMARY:2026-12-10": 1796916639772,
   "SUMMARY:2026-12-11": 1797003040717,
-  "SUMMARY:2026-12-12": 1797089435544
+  "SUMMARY:2026-12-12": 1797089435544,
+  "SUMMARY:2026-12-13": 1797175834855
  },
  "shadow": {
   "closed": [
@@ -1036,15 +1037,58 @@
    }
   ],
   "keys": {
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3732:83199": 1797118231586
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3732:83199": 1797118231586,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3732:83202": 1797175832985
   },
-  "open": []
+  "open": [
+   {
+    "cost_r": 1.292,
+    "created_iso": "2026-12-13T15:30:32Z",
+    "created_ms": 1797175832985,
+    "dir": "SELL",
+    "entry": 3731.09,
+    "expires_ms": 1797178532985,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797176100000,
+    "grade": "B",
+    "id": "SH-2026-12-13T15:30:32Z-SC-Sd293",
+    "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3732:83202",
+    "last_candle_t": 1797175800000,
+    "mode": "LIMIT",
+    "model": "OPTIMAL_TRADE_ENTRY",
+    "need": null,
+    "parts": {
+     "data": 2,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "poi": 4,
+     "rr": 8,
+     "session": 5,
+     "struct": 12,
+     "sweep": 0,
+     "zone": 12
+    },
+    "profile": "SCALP",
+    "reason": "gate:cost",
+    "regime": "RANGING",
+    "rr": 3.11,
+    "score": 70.0,
+    "session": "London/NY Overlap",
+    "sl": 3732.83,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3725.67,
+    "variant": null
+   }
+  ]
  },
  "telegram": {
   "last_failure": "",
   "last_signal_ok": "2026-12-11T15:30:37Z",
   "last_status_ok": "2026-12-11T16:15:30Z",
-  "last_summary_ok": "2026-12-12T15:30:35Z"
+  "last_summary_ok": "2026-12-13T15:30:34Z"
  },
  "totals": {
   "cancelled": 1,
