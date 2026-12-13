@@ -218,9 +218,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797202520681,
-  "last_scan_ms": 1797202518516,
-  "runs": 1219
+  "last_ok_ms": 1797202844423,
+  "last_scan_ms": 1797202842724,
+  "runs": 1220
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -1246,7 +1246,7 @@
     "grade": "A",
     "id": "SH-2026-12-13T22:00:34Z-ID-Sd325",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:SELL:S:3733:83203",
-    "last_candle_t": 1797202200000,
+    "last_candle_t": 1797202500000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
@@ -1287,7 +1287,7 @@
     "grade": "B",
     "id": "SH-2026-12-13T22:00:34Z-ID-Sbfee",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:SELL:S:3732:83203",
-    "last_candle_t": 1797202200000,
+    "last_candle_t": 1797202500000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
