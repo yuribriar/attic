@@ -218,9 +218,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797215722739,
-  "last_scan_ms": 1797215721047,
-  "runs": 1263
+  "last_ok_ms": 1797216028400,
+  "last_scan_ms": 1797216026449,
+  "runs": 1264
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -1325,6 +1325,7 @@
    "INTRADAY:LIQ_SWEEP_MSS_FVG:SELL:S:3733:83203": 1797199234483,
    "SCALP:FVG_CONTINUATION:SELL:S:3732:83202": 1797176725040,
    "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3732:83202": 1797176425371,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3747:83204": 1797216026449,
    "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3730:83203": 1797192329029,
    "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3732:83202": 1797175832985
   },
@@ -1342,7 +1343,7 @@
     "grade": "A",
     "id": "SH-2026-12-14T02:20:30Z-ID-S34e5",
     "key": "INTRADAY:BREAKER_BLOCK:SELL:S:3733:83203",
-    "last_candle_t": 1797215400000,
+    "last_candle_t": 1797215700000,
     "mode": "LIMIT",
     "model": "BREAKER_BLOCK",
     "need": null,
@@ -1383,7 +1384,7 @@
     "grade": "A",
     "id": "SH-2026-12-14T02:20:30Z-ID-S9d0a",
     "key": "INTRADAY:BREAKER_BLOCK:SELL:S:3732:83203",
-    "last_candle_t": 1797215400000,
+    "last_candle_t": 1797215700000,
     "mode": "LIMIT",
     "model": "BREAKER_BLOCK",
     "need": null,
@@ -1409,6 +1410,46 @@
     "spread": 0.09999999999990905,
     "status": "PENDING",
     "tp": 3685.42,
+    "variant": null
+   },
+   {
+    "cost_r": 0.118,
+    "created_iso": "2026-12-14T02:40:26Z",
+    "created_ms": 1797216026449,
+    "dir": "SELL",
+    "entry": 3732.5,
+    "expires_ms": 1797218726449,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797216300000,
+    "grade": "C",
+    "id": "SH-2026-12-14T02:40:26Z-SC-S7120",
+    "key": "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3747:83204",
+    "last_candle_t": 1797216000000,
+    "mode": "LIMIT",
+    "model": "LIQ_SWEEP_MSS_FVG",
+    "need": 70,
+    "parts": {
+     "data": 4,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "rr": 5,
+     "session": -3,
+     "struct": 17,
+     "sweep": 7,
+     "zone": 10
+    },
+    "profile": "SCALP",
+    "reason": "score",
+    "regime": "RANGING",
+    "rr": 2.48,
+    "score": 67.0,
+    "session": "Asian",
+    "sl": 3751.54,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3685.29,
     "variant": null
    }
   ]
