@@ -15,7 +15,7 @@
    "first_monitor_t": 1797273300000,
    "grade": "A",
    "id": "20261214-1830-ID-S5cc9",
-   "last_candle_t": 1797279000000,
+   "last_candle_t": 1797279300000,
    "mode": "LIMIT",
    "model": "JUDAS_SWING",
    "notes": [
@@ -366,7 +366,7 @@
  "last_report_date": "2026-12-13",
  "last_summary_date": "2026-12-14",
  "monitor": {
-  "last_candle_t": 1797279000000
+  "last_candle_t": 1797279300000
  },
  "msg_ids": {
   "20261209-1935-SC-S8a1f": 11407,
@@ -423,9 +423,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797279326552,
-  "last_scan_ms": 1797279323825,
-  "runs": 1475
+  "last_ok_ms": 1797279627957,
+  "last_scan_ms": 1797279624875,
+  "runs": 1476
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
