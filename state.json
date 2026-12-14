@@ -320,7 +320,7 @@
  "last_report_date": "2026-12-13",
  "last_summary_date": "2026-12-13",
  "monitor": {
-  "last_candle_t": 1797250200000
+  "last_candle_t": 1797255300000
  },
  "msg_ids": {
   "20261209-1935-SC-S8a1f": 11407,
@@ -370,9 +370,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797255328210,
-  "last_scan_ms": 1797255322910,
-  "runs": 1395
+  "last_ok_ms": 1797255627945,
+  "last_scan_ms": 1797255624617,
+  "runs": 1396
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -2330,7 +2330,7 @@
     "grade": "B",
     "id": "SH-2026-12-14T12:00:39Z-DT-S8608",
     "key": "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203:v=C",
-    "last_candle_t": 1797255000000,
+    "last_candle_t": 1797255300000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70.0,
@@ -2371,7 +2371,7 @@
     "grade": "C",
     "id": "SH-2026-12-14T12:30:35Z-SC-Bb27d",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3687:83206",
-    "last_candle_t": 1797255000000,
+    "last_candle_t": 1797255300000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
@@ -2411,7 +2411,7 @@
     "grade": "A",
     "id": "SH-2026-12-14T12:50:23Z-ID-Sdb2f",
     "key": "INTRADAY:FVG_CONTINUATION:SELL:S:3748:83204",
-    "last_candle_t": 1797255000000,
+    "last_candle_t": 1797255300000,
     "mode": "LIMIT",
     "model": "FVG_CONTINUATION",
     "need": 70.0,
@@ -2452,7 +2452,7 @@
     "grade": "A",
     "id": "SH-2026-12-14T12:50:23Z-ID-S136c",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203:v=B",
-    "last_candle_t": 1797255000000,
+    "last_candle_t": 1797255300000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70.0,
@@ -2492,7 +2492,7 @@
     "grade": "A",
     "id": "SH-2026-12-14T12:50:23Z-ID-S859f",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203:v=D",
-    "last_candle_t": 1797255000000,
+    "last_candle_t": 1797255300000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70.0,
@@ -2532,7 +2532,7 @@
     "grade": "C",
     "id": "SH-2026-12-14T13:15:40Z-SC-Bab72",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3677:83205",
-    "last_candle_t": 1797255000000,
+    "last_candle_t": 1797255300000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
