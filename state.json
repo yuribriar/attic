@@ -269,9 +269,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797244827202,
-  "last_scan_ms": 1797244824276,
-  "runs": 1360
+  "last_ok_ms": 1797245138403,
+  "last_scan_ms": 1797245136542,
+  "runs": 1361
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -1950,6 +1950,7 @@
    "INTRADAY:UNICORN:SELL:S:3740:83203": 1797231933814,
    "INTRADAY:UNICORN:SELL:S:3740:83203:v=C": 1797231932167,
    "SCALP:FVG_CONTINUATION:SELL:S:3732:83202": 1797176725040,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3696:83205": 1797245136542,
    "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3732:83202": 1797176425371,
    "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3747:83204": 1797216026449,
    "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3730:83203": 1797192329029,
@@ -1970,7 +1971,7 @@
     "grade": "C",
     "id": "SH-2026-12-14T10:30:43Z-SC-S9974",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3698:83205",
-    "last_candle_t": 1797244500000,
+    "last_candle_t": 1797244800000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": null,
@@ -1996,6 +1997,47 @@
     "spread": 0.1000000000003638,
     "status": "PENDING",
     "tp": 3640.61,
+    "variant": null
+   },
+   {
+    "cost_r": 0.18,
+    "created_iso": "2026-12-14T10:45:36Z",
+    "created_ms": 1797245136542,
+    "dir": "SELL",
+    "entry": 3688.32,
+    "expires_ms": 1797247836542,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797245400000,
+    "grade": "C",
+    "id": "SH-2026-12-14T10:45:36Z-SC-S9e31",
+    "key": "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3696:83205",
+    "last_candle_t": 1797245100000,
+    "mode": "LIMIT",
+    "model": "LIQ_SWEEP_MSS_FVG",
+    "need": 70,
+    "parts": {
+     "data": 4,
+     "htf": 7,
+     "induce": 3,
+     "ote": 3,
+     "pd": 4,
+     "rr": 8,
+     "session": 0,
+     "struct": 13,
+     "sweep": 8,
+     "zone": 10
+    },
+    "profile": "SCALP",
+    "reason": "score",
+    "regime": "RANGING",
+    "rr": 3.86,
+    "score": 60.0,
+    "session": "London",
+    "sl": 3700.68,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3640.62,
     "variant": null
    }
   ]
