@@ -218,9 +218,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797217240084,
-  "last_scan_ms": 1797217237975,
-  "runs": 1268
+  "last_ok_ms": 1797217522213,
+  "last_scan_ms": 1797217520632,
+  "runs": 1269
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -1343,7 +1343,7 @@
     "grade": "A",
     "id": "SH-2026-12-14T02:20:30Z-ID-S34e5",
     "key": "INTRADAY:BREAKER_BLOCK:SELL:S:3733:83203",
-    "last_candle_t": 1797216900000,
+    "last_candle_t": 1797217200000,
     "mode": "LIMIT",
     "model": "BREAKER_BLOCK",
     "need": null,
@@ -1384,7 +1384,7 @@
     "grade": "A",
     "id": "SH-2026-12-14T02:20:30Z-ID-S9d0a",
     "key": "INTRADAY:BREAKER_BLOCK:SELL:S:3732:83203",
-    "last_candle_t": 1797216900000,
+    "last_candle_t": 1797217200000,
     "mode": "LIMIT",
     "model": "BREAKER_BLOCK",
     "need": null,
@@ -1425,7 +1425,7 @@
     "grade": "C",
     "id": "SH-2026-12-14T02:40:26Z-SC-S7120",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3747:83204",
-    "last_candle_t": 1797216900000,
+    "last_candle_t": 1797217200000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
