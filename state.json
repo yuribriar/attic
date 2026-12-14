@@ -313,9 +313,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797251130798,
-  "last_scan_ms": 1797251128459,
-  "runs": 1381
+  "last_ok_ms": 1797251438919,
+  "last_scan_ms": 1797251435751,
+  "runs": 1382
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -2242,6 +2242,7 @@
    "SCALP:ICT_2022:SELL:S:3715:83205:v=B": 1797250226222,
    "SCALP:ICT_2022:SELL:S:3715:83205:v=C": 1797250226222,
    "SCALP:ICT_2022:SELL:S:3715:83205:v=D": 1797250226222,
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3687:83206": 1797251435751,
    "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3696:83205": 1797245136542,
    "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3732:83202": 1797176425371,
    "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3747:83204": 1797216026449,
@@ -2263,7 +2264,7 @@
     "grade": "B",
     "id": "SH-2026-12-14T12:00:39Z-DT-S8608",
     "key": "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203:v=C",
-    "last_candle_t": 1797250800000,
+    "last_candle_t": 1797251100000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70.0,
@@ -2290,6 +2291,46 @@
     "status": "PENDING",
     "tp": 3641.22,
     "variant": "C"
+   },
+   {
+    "cost_r": 0.112,
+    "created_iso": "2026-12-14T12:30:35Z",
+    "created_ms": 1797251435751,
+    "dir": "BUY",
+    "entry": 3695.4,
+    "expires_ms": 1797254135751,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797251700000,
+    "grade": "C",
+    "id": "SH-2026-12-14T12:30:35Z-SC-Bb27d",
+    "key": "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3687:83206",
+    "last_candle_t": 1797251400000,
+    "mode": "LIMIT",
+    "model": "LIQ_SWEEP_MSS_FVG",
+    "need": 70,
+    "parts": {
+     "data": 2,
+     "htf": 7,
+     "ote": 3,
+     "pd": 4,
+     "rr": 5,
+     "session": 8,
+     "struct": 15,
+     "sweep": 7,
+     "zone": 10
+    },
+    "profile": "SCALP",
+    "reason": "score",
+    "regime": "RANGING",
+    "rr": 2.45,
+    "score": 61.0,
+    "session": "NY Kill Zone",
+    "sl": 3675.49,
+    "spread": 0.1000000000003638,
+    "status": "PENDING",
+    "tp": 3744.14,
+    "variant": null
    }
   ]
  },
