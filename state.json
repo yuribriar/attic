@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797362123210,
-  "last_scan_ms": 1797362120035,
-  "runs": 9
+  "last_ok_ms": 1797362422635,
+  "last_scan_ms": 1797362420219,
+  "runs": 10
  },
  "sent_keys": {},
  "shadow": {
@@ -59,7 +59,7 @@
     "grade": "C",
     "id": "SH-2026-12-15T18:35:23Z-DT-S7870",
     "key": "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203",
-    "last_candle_t": 1797361800000,
+    "last_candle_t": 1797362100000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
