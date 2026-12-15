@@ -33,9 +33,11 @@ except ImportError:  # pragma: no cover
 # 1.3.0  #4 pending LIMIT invalidation, tighter expiries | #5 cost model (r_gross / r_net) | #6 volatility spike guard + news blackouts
 #        #7 market-hours windows (--diagnose-hours) | #8 regime-aware model rules | #9 shadow-only structure variants B/C/D
 #        #10 explicit LIMIT/MARKET message, MARKET_AS_LIMIT. Gated candidates are paper-tracked as "gate:<name>" / "variant:<name>".
+# 1.3.2  fewer never-filled limits: entry nudged closer (0.75 / 0.6 ATR), pending expiry 90/240/720, cancel-on-progress 0.75.
+#        Revert: ENTRY_NEAR_FRAC 0.5, ENTRY_NEAR_MAX_ATR 0.35, PENDING_CANCEL_PROGRESS 0.5, expiries 45/180/480.
 # 1.3.1  flush-safe stop loss (wider buffer, beyond nearby liquidity pools + round numbers) | LIMIT entry nudged toward market
 #        (still inside the zone, discount/premium and model rules). Revert by setting SL_FLUSH_SAFE / ENTRY_NEAR_ENABLED = False.
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 HL_URL = "https://api.hyperliquid.xyz/info"
 HL_DEX = "xyz"
 HL_COIN_HINT = "xyz:GOLD"
@@ -69,7 +71,7 @@ WEEKLY_REPORT = True             # Sunday calibration report (after SUMMARY_TIME
 ADAPT_DECAY_MS = 24 * 3600_000   # a raised score offset relaxes by 1 point per day without new data
 # --- #4 pending-limit invalidation ---
 PENDING_CANCEL_ENABLED = True    # master toggle for invalidating (cancelling) unfilled LIMIT signals / shadows
-PENDING_CANCEL_PROGRESS = 0.5    # cancel if price travelled >= this fraction of entry->TP without filling
+PENDING_CANCEL_PROGRESS = 0.75   # cancel if price travelled >= this fraction of entry->TP without filling
 PENDING_CANCEL_ON_STRUCTURE = True   # cancel on an opposing MSS/BOS + displacement on the execution TF (ttf)
 
 # --- 1.3.1 flush-safe stop loss ---
@@ -83,8 +85,8 @@ SL_ROUND_PAD = 0.6               # price units kept clear of a round number
 
 # --- 1.3.1 LIMIT entry nearer to market ---
 ENTRY_NEAR_ENABLED = True        # False: LIMIT entry stays at the zone CE / refined entry
-ENTRY_NEAR_FRAC = 0.5            # move the entry this fraction of the way from its original price to the zone's near edge
-ENTRY_NEAR_MAX_ATR = 0.35        # ...but never more than this x ATR(stf) closer than the original entry
+ENTRY_NEAR_FRAC = 0.75           # move the entry this fraction of the way from its original price to the zone's near edge
+ENTRY_NEAR_MAX_ATR = 0.6         # ...but never more than this x ATR(stf) closer than the original entry
 
 # --- #5 cost model ---  (fees as supplied by the operator; 1 bps = 0.01%)
 COST_MODEL_ENABLED = True        # False: r_net = r_gross and no cost gate
@@ -172,13 +174,13 @@ STALE_MAX_MS = {"5m": 25 * 60_000, "15m": 50 * 60_000, "1h": 210 * 60_000,
 # pending_expiry_min tightened in 1.3.0 (#4). Previous values: SCALP 60 / INTRADAY 240 / DAYTRADE 720 - revert here if needed.
 PROFILES = {
     "SCALP": dict(htf="1h", stf="15m", ttf="5m", enabled=True, cooldown_min=20,
-                  pending_expiry_min=45, max_hold_min=240, max_entry_dist_atr=1.6, max_risk_atr=4.0,
+                  pending_expiry_min=90, max_hold_min=240, max_entry_dist_atr=1.6, max_risk_atr=4.0,
                   min_risk_atr=0.45, max_tp_atr=12.0, sweep_lb=32, setup_age=16, mss_window=8),
     "INTRADAY": dict(htf="4h", stf="1h", ttf="15m", enabled=True, cooldown_min=60,
-                     pending_expiry_min=180, max_hold_min=720, max_entry_dist_atr=1.6, max_risk_atr=3.5,
+                     pending_expiry_min=240, max_hold_min=720, max_entry_dist_atr=1.6, max_risk_atr=3.5,
                      min_risk_atr=0.45, max_tp_atr=10.0, sweep_lb=30, setup_age=14, mss_window=6),
     "DAYTRADE": dict(htf="1d", stf="4h", ttf="1h", enabled=True, cooldown_min=180,
-                     pending_expiry_min=480, max_hold_min=2880, max_entry_dist_atr=1.5, max_risk_atr=3.0,
+                     pending_expiry_min=720, max_hold_min=2880, max_entry_dist_atr=1.5, max_risk_atr=3.0,
                      min_risk_atr=0.40, max_tp_atr=8.0, sweep_lb=24, setup_age=10, mss_window=5),
 }
 PROFILE_CODE = {"SCALP": "SC", "INTRADAY": "ID", "DAYTRADE": "DT"}
