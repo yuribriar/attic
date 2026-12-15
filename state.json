@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797364222946,
-  "last_scan_ms": 1797364220595,
-  "runs": 16
+  "last_ok_ms": 1797364519978,
+  "last_scan_ms": 1797364517462,
+  "runs": 17
  },
  "sent_keys": {},
  "shadow": {
@@ -60,7 +60,7 @@
     "grade": "C",
     "id": "SH-2026-12-15T18:35:23Z-DT-S7870",
     "key": "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203",
-    "last_candle_t": 1797363900000,
+    "last_candle_t": 1797364200000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
@@ -94,13 +94,13 @@
     "dir": "BUY",
     "entry": 3715.28,
     "expires_ms": 1797369318937,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1797364200000,
     "first_monitor_t": 1797364200000,
     "grade": "C",
     "id": "SH-2026-12-15T19:45:18Z-SC-Bf4d9",
     "key": "SCALP:SILVER_BULLET:BUY:B:3715:83211",
-    "last_candle_t": 1797363900000,
+    "last_candle_t": 1797364200000,
     "mode": "LIMIT",
     "model": "SILVER_BULLET",
     "need": 70,
@@ -123,7 +123,7 @@
     "session": "New York",
     "sl": 3699.4,
     "spread": 0.1000000000003638,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3747.94,
     "variant": null
    }
