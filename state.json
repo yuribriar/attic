@@ -406,9 +406,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797317430589,
-  "last_scan_ms": 1797317427320,
-  "runs": 1602
+  "last_ok_ms": 1797317721276,
+  "last_scan_ms": 1797317719000,
+  "runs": 1603
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -3178,7 +3178,7 @@
     "grade": "A",
     "id": "SH-2026-12-15T04:05:23Z-ID-S9125",
     "key": "INTRADAY:JUDAS_SWING:SELL:S:3717:83206:v=B",
-    "last_candle_t": 1797317100000,
+    "last_candle_t": 1797317400000,
     "mode": "LIMIT",
     "model": "JUDAS_SWING",
     "need": 70.0,
@@ -3220,7 +3220,7 @@
     "grade": "A",
     "id": "SH-2026-12-15T04:05:23Z-ID-S993c",
     "key": "INTRADAY:JUDAS_SWING:SELL:S:3717:83206:v=C",
-    "last_candle_t": 1797317100000,
+    "last_candle_t": 1797317400000,
     "mode": "LIMIT",
     "model": "JUDAS_SWING",
     "need": 70.0,
@@ -3262,7 +3262,7 @@
     "grade": "A",
     "id": "SH-2026-12-15T04:05:23Z-ID-Sd045",
     "key": "INTRADAY:JUDAS_SWING:SELL:S:3717:83206:v=D",
-    "last_candle_t": 1797317100000,
+    "last_candle_t": 1797317400000,
     "mode": "LIMIT",
     "model": "JUDAS_SWING",
     "need": 70.0,
@@ -3304,7 +3304,7 @@
     "grade": "C",
     "id": "SH-2026-12-15T04:15:26Z-ID-S6795",
     "key": "INTRADAY:OPTIMAL_TRADE_ENTRY:SELL:S:3718:83206",
-    "last_candle_t": 1797317100000,
+    "last_candle_t": 1797317400000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
