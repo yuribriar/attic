@@ -1,5 +1,58 @@
 {
- "active": [],
+ "active": [
+  {
+   "atr_stf": 14.48,
+   "cost_r": 0.12,
+   "created_iso": "2026-12-15T14:05:19Z",
+   "created_ms": 1797343519091,
+   "delivered": true,
+   "dir": "SELL",
+   "entry": 3699.43,
+   "event_key": "S:3712:83210",
+   "expires_ms": 1797354319091,
+   "filled": false,
+   "filled_ms": null,
+   "first_monitor_t": 1797343800000,
+   "grade": "A+",
+   "id": "20261215-1405-ID-S78d9",
+   "last_candle_t": 1797343500000,
+   "mode": "LIMIT",
+   "model": "JUDAS_SWING",
+   "notes": [
+    "HTF aligned",
+    "LON_H external sweep @ 3711.60",
+    "BOS with displacement 2.4xATR",
+    "inducement taken",
+    "zone MB",
+    "limit nudged 2.42 closer to market"
+   ],
+   "parts": {
+    "data": 4,
+    "gate": 4,
+    "htf": 15,
+    "induce": 3,
+    "ote": 6,
+    "pd": 6,
+    "rr": 5,
+    "session": 8,
+    "struct": 15,
+    "sweep": 13,
+    "zone": 10
+   },
+   "profile": "INTRADAY",
+   "regime": "RANGING",
+   "risk": 22.09,
+   "rr": 2.04,
+   "score": 89.0,
+   "session": "NY Kill Zone",
+   "sl": 3721.52,
+   "spread": 0.09999999999990905,
+   "status": "PENDING",
+   "target": "PDL@3653.60",
+   "tg_msg_id": 11579,
+   "tp": 3654.34
+  }
+ ],
  "adaptive": {
   "adapt_n": 1,
   "history": [],
@@ -51,7 +104,7 @@
  },
  "cooldowns": {
   "DAYTRADE:SELL": 1797328839238,
-  "INTRADAY:SELL": 1797276634857
+  "INTRADAY:SELL": 1797347119091
  },
  "created": "2026-12-09T17:20:25Z",
  "daily": {
@@ -90,7 +143,7 @@
   "2026-12-15": {
    "expired": 2,
    "filled": 0,
-   "generated": 2,
+   "generated": 3,
    "net_r": 0.0,
    "sl": 0,
    "tp": 0
@@ -393,7 +446,8 @@
   "20261214-1210-SC-S49d5": 11523,
   "20261214-1335-ID-S1f26": 11525,
   "20261214-1830-ID-S5cc9": 11532,
-  "20261215-0700-DT-S76ad": 11557
+  "20261215-0700-DT-S76ad": 11557,
+  "20261215-1405-ID-S78d9": 11579
  },
  "outbox": [],
  "recent": [
@@ -444,12 +498,18 @@
    "e": 3719.15,
    "k": "S:3740:83203",
    "ts": 1797318039238
+  },
+  {
+   "d": "SELL",
+   "e": 3699.43,
+   "k": "S:3712:83210",
+   "ts": 1797343519091
   }
  ],
  "scan": {
-  "last_ok_ms": 1797343235275,
-  "last_scan_ms": 1797343231324,
-  "runs": 1687
+  "last_ok_ms": 1797343521776,
+  "last_scan_ms": 1797343519091,
+  "runs": 1688
  },
  "sent_keys": {
   "20261209-1935-SC-S8a1f:FILLED": 1796845526027,
@@ -470,6 +530,7 @@
   "SIG:20261214-1335-ID-S1f26": 1797255322910,
   "SIG:20261214-1830-ID-S5cc9": 1797273034857,
   "SIG:20261215-0700-DT-S76ad": 1797318039238,
+  "SIG:20261215-1405-ID-S78d9": 1797343519091,
   "SUMMARY:2026-12-10": 1796916639772,
   "SUMMARY:2026-12-11": 1797003040717,
   "SUMMARY:2026-12-12": 1797089435544,
@@ -3222,6 +3283,8 @@
    "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203": 1797318041504,
    "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203:v=C": 1797318039238,
    "INTRADAY:FVG_CONTINUATION:SELL:S:3718:83206": 1797264323014,
+   "INTRADAY:JUDAS_SWING:SELL:S:3712:83210": 1797343520875,
+   "INTRADAY:JUDAS_SWING:SELL:S:3712:83210:v=C": 1797343519091,
    "INTRADAY:JUDAS_SWING:SELL:S:3717:83206": 1797273037867,
    "INTRADAY:JUDAS_SWING:SELL:S:3717:83206:v=B": 1797307523120,
    "INTRADAY:JUDAS_SWING:SELL:S:3717:83206:v=C": 1797307523120,
@@ -3244,7 +3307,7 @@
     "grade": "A",
     "id": "SH-2026-12-15T04:05:23Z-ID-S9125",
     "key": "INTRADAY:JUDAS_SWING:SELL:S:3717:83206:v=B",
-    "last_candle_t": 1797342900000,
+    "last_candle_t": 1797343200000,
     "mode": "LIMIT",
     "model": "JUDAS_SWING",
     "need": 70.0,
@@ -3286,7 +3349,7 @@
     "grade": "A",
     "id": "SH-2026-12-15T04:05:23Z-ID-S993c",
     "key": "INTRADAY:JUDAS_SWING:SELL:S:3717:83206:v=C",
-    "last_candle_t": 1797342900000,
+    "last_candle_t": 1797343200000,
     "mode": "LIMIT",
     "model": "JUDAS_SWING",
     "need": 70.0,
@@ -3328,7 +3391,7 @@
     "grade": "A",
     "id": "SH-2026-12-15T04:05:23Z-ID-Sd045",
     "key": "INTRADAY:JUDAS_SWING:SELL:S:3717:83206:v=D",
-    "last_candle_t": 1797342900000,
+    "last_candle_t": 1797343200000,
     "mode": "LIMIT",
     "model": "JUDAS_SWING",
     "need": 70.0,
@@ -3370,7 +3433,7 @@
     "grade": "C",
     "id": "SH-2026-12-15T04:15:26Z-ID-S6795",
     "key": "INTRADAY:OPTIMAL_TRADE_ENTRY:SELL:S:3718:83206",
-    "last_candle_t": 1797342900000,
+    "last_candle_t": 1797343200000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
@@ -3397,12 +3460,54 @@
     "status": "OPEN",
     "tp": 3630.47,
     "variant": null
+   },
+   {
+    "cost_r": 0.12,
+    "created_iso": "2026-12-15T14:05:19Z",
+    "created_ms": 1797343519091,
+    "dir": "SELL",
+    "entry": 3699.43,
+    "expires_ms": 1797354319091,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797343800000,
+    "grade": "A+",
+    "id": "SH-2026-12-15T14:05:19Z-ID-Sccaa",
+    "key": "INTRADAY:JUDAS_SWING:SELL:S:3712:83210:v=C",
+    "last_candle_t": 1797343500000,
+    "mode": "LIMIT",
+    "model": "JUDAS_SWING",
+    "need": 70.0,
+    "parts": {
+     "data": 4,
+     "gate": 4,
+     "htf": 15,
+     "induce": 3,
+     "ote": 6,
+     "pd": 6,
+     "rr": 5,
+     "session": 8,
+     "struct": 15,
+     "sweep": 13,
+     "zone": 10
+    },
+    "profile": "INTRADAY",
+    "reason": "variant:C",
+    "regime": "RANGING",
+    "rr": 2.04,
+    "score": 89.0,
+    "session": "NY Kill Zone",
+    "sl": 3721.52,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3654.34,
+    "variant": "C"
    }
   ]
  },
  "telegram": {
   "last_failure": "",
-  "last_signal_ok": "2026-12-15T07:00:39Z",
+  "last_signal_ok": "2026-12-15T14:05:19Z",
   "last_status_ok": "2026-12-15T14:00:31Z",
   "last_summary_ok": "2026-12-14T15:30:37Z"
  },
@@ -3410,7 +3515,7 @@
   "cancelled": 5,
   "expired": 7,
   "filled": 1,
-  "generated": 8,
+  "generated": 9,
   "gross_loss_r": 1.054,
   "gross_win_r": 0.0,
   "net_r": -1.054,
