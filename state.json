@@ -1,1 +1,108 @@
-{}
+{
+ "active": [],
+ "adaptive": {
+  "adapt_n": 0,
+  "history": [],
+  "offsets": {},
+  "seen": {},
+  "stamp": {}
+ },
+ "breaker": {
+  "reason": "",
+  "resolved_at_trigger": 0,
+  "until_ms": 0
+ },
+ "buckets": {
+  "direction": {},
+  "grade": {},
+  "model": {},
+  "profile": {},
+  "regime": {}
+ },
+ "cooldowns": {},
+ "created": "2026-12-15T18:35:23Z",
+ "daily": {},
+ "health": {
+  "last_alert_ms": 0
+ },
+ "history": [],
+ "last_report_date": "",
+ "last_summary_date": "",
+ "monitor": {
+  "last_candle_t": 0
+ },
+ "msg_ids": {},
+ "outbox": [],
+ "recent": [],
+ "scan": {
+  "last_ok_ms": 1797359726300,
+  "last_scan_ms": 1797359723793,
+  "runs": 1
+ },
+ "sent_keys": {},
+ "shadow": {
+  "closed": [],
+  "keys": {
+   "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203": 1797359723793
+  },
+  "open": [
+   {
+    "cost_r": 0.126,
+    "created_iso": "2026-12-15T18:35:23Z",
+    "created_ms": 1797359723793,
+    "dir": "SELL",
+    "entry": 3718.96,
+    "expires_ms": 1797402923793,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797360000000,
+    "grade": "C",
+    "id": "SH-2026-12-15T18:35:23Z-DT-S7870",
+    "key": "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203",
+    "last_candle_t": 1797359700000,
+    "mode": "LIMIT",
+    "model": "LIQ_SWEEP_MSS_FVG",
+    "need": 70,
+    "parts": {
+     "data": 2,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "rr": 5,
+     "session": 0,
+     "struct": 16,
+     "sweep": 7,
+     "zone": 10
+    },
+    "profile": "DAYTRADE",
+    "reason": "score",
+    "regime": "VOLATILE",
+    "rr": 2.15,
+    "score": 67.0,
+    "session": "New York",
+    "sl": 3754.81,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3641.84,
+    "variant": null
+   }
+  ]
+ },
+ "telegram": {
+  "last_failure": "",
+  "last_signal_ok": "",
+  "last_status_ok": "",
+  "last_summary_ok": ""
+ },
+ "totals": {
+  "expired": 0,
+  "filled": 0,
+  "generated": 0,
+  "gross_loss_r": 0.0,
+  "gross_win_r": 0.0,
+  "net_r": 0.0,
+  "sl": 0,
+  "tp": 0
+ },
+ "version": 1
+}
