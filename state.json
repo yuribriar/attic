@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797360336068,
-  "last_scan_ms": 1797360334595,
-  "runs": 3
+  "last_ok_ms": 1797360638229,
+  "last_scan_ms": 1797360636567,
+  "runs": 4
  },
  "sent_keys": {},
  "shadow": {
@@ -53,13 +53,13 @@
     "dir": "SELL",
     "entry": 3718.96,
     "expires_ms": 1797402923793,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1797360300000,
     "first_monitor_t": 1797360000000,
     "grade": "C",
     "id": "SH-2026-12-15T18:35:23Z-DT-S7870",
     "key": "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203",
-    "last_candle_t": 1797360000000,
+    "last_candle_t": 1797360300000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
@@ -82,7 +82,7 @@
     "session": "New York",
     "sl": 3754.81,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3641.84,
     "variant": null
    }
