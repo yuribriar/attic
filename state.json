@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797447928769,
-  "last_scan_ms": 1797447926869,
-  "runs": 295
+  "last_ok_ms": 1797448228377,
+  "last_scan_ms": 1797448226078,
+  "runs": 296
  },
  "sent_keys": {
   "SUMMARY:2026-12-16": 1797435028288
@@ -149,13 +149,13 @@
     "dir": "SELL",
     "entry": 3638.0,
     "expires_ms": 1797452418104,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1797447900000,
     "first_monitor_t": 1797447300000,
     "grade": "C",
     "id": "SH-2026-12-16T18:50:18Z-SC-Sd701",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3649:83214",
-    "last_candle_t": 1797447600000,
+    "last_candle_t": 1797447900000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
@@ -179,7 +179,7 @@
     "session": "New York",
     "sl": 3652.84,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3615.32,
     "variant": null
    }
