@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797426630306,
-  "last_scan_ms": 1797426624905,
-  "runs": 224
+  "last_ok_ms": 1797426922701,
+  "last_scan_ms": 1797426920150,
+  "runs": 225
  },
  "sent_keys": {},
  "shadow": {
@@ -87,13 +87,7 @@
     "status": "SL",
     "tp": 3747.94,
     "variant": null
-   }
-  ],
-  "keys": {
-   "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203": 1797359723793,
-   "SCALP:SILVER_BULLET:BUY:B:3715:83211": 1797363918937
-  },
-  "open": [
+   },
    {
     "cost_r": 0.126,
     "created_iso": "2026-12-15T18:35:23Z",
@@ -111,6 +105,7 @@
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
+    "outcome": "TP",
     "parts": {
      "data": 2,
      "htf": 15,
@@ -123,18 +118,28 @@
      "zone": 10
     },
     "profile": "DAYTRADE",
+    "r": 2.079,
+    "r_gross": 2.15,
+    "r_net": 2.079,
     "reason": "score",
     "regime": "VOLATILE",
+    "resolved_iso": "2026-12-16T13:14:59Z",
+    "resolved_ms": 1797426899999,
     "rr": 2.15,
     "score": 67.0,
     "session": "New York",
     "sl": 3754.81,
     "spread": 0.09999999999990905,
-    "status": "OPEN",
+    "status": "TP",
     "tp": 3641.84,
     "variant": null
    }
-  ]
+  ],
+  "keys": {
+   "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203": 1797359723793,
+   "SCALP:SILVER_BULLET:BUY:B:3715:83211": 1797363918937
+  },
+  "open": []
  },
  "telegram": {
   "last_failure": "",
