@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797448228377,
-  "last_scan_ms": 1797448226078,
-  "runs": 296
+  "last_ok_ms": 1797448529006,
+  "last_scan_ms": 1797448526229,
+  "runs": 297
  },
  "sent_keys": {
   "SUMMARY:2026-12-16": 1797435028288
@@ -155,7 +155,7 @@
     "grade": "C",
     "id": "SH-2026-12-16T18:50:18Z-SC-Sd701",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3649:83214",
-    "last_candle_t": 1797447900000,
+    "last_candle_t": 1797448200000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
