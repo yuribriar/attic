@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797450022310,
-  "last_scan_ms": 1797450019721,
-  "runs": 302
+  "last_ok_ms": 1797450321195,
+  "last_scan_ms": 1797450318486,
+  "runs": 303
  },
  "sent_keys": {
   "SUMMARY:2026-12-16": 1797435028288
@@ -138,8 +138,7 @@
    }
   ],
   "keys": {
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3649:83214": 1797447018104,
-   "SCALP:SILVER_BULLET:BUY:B:3715:83211": 1797363918937
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3649:83214": 1797447018104
   },
   "open": [
    {
@@ -155,7 +154,7 @@
     "grade": "C",
     "id": "SH-2026-12-16T18:50:18Z-SC-Sd701",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3649:83214",
-    "last_candle_t": 1797449700000,
+    "last_candle_t": 1797450000000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
