@@ -27,7 +27,7 @@
  },
  "history": [],
  "last_report_date": "",
- "last_summary_date": "",
+ "last_summary_date": "2026-12-16",
  "monitor": {
   "last_candle_t": 0
  },
@@ -35,11 +35,13 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797434719964,
-  "last_scan_ms": 1797434716428,
-  "runs": 251
+  "last_ok_ms": 1797435028288,
+  "last_scan_ms": 1797435026245,
+  "runs": 252
  },
- "sent_keys": {},
+ "sent_keys": {
+  "SUMMARY:2026-12-16": 1797435028288
+ },
  "shadow": {
   "closed": [
    {
@@ -145,7 +147,7 @@
   "last_failure": "",
   "last_signal_ok": "",
   "last_status_ok": "",
-  "last_summary_ok": ""
+  "last_summary_ok": "2026-12-16T15:30:28Z"
  },
  "totals": {
   "expired": 0,
