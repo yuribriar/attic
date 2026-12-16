@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797446120431,
-  "last_scan_ms": 1797446118644,
-  "runs": 289
+  "last_ok_ms": 1797446423107,
+  "last_scan_ms": 1797446419745,
+  "runs": 290
  },
  "sent_keys": {
   "SUMMARY:2026-12-16": 1797435028288
@@ -138,7 +138,6 @@
    }
   ],
   "keys": {
-   "DAYTRADE:LIQ_SWEEP_MSS_FVG:SELL:S:3740:83203": 1797359723793,
    "SCALP:SILVER_BULLET:BUY:B:3715:83211": 1797363918937
   },
   "open": []
