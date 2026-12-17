@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797491727460,
-  "last_scan_ms": 1797491723763,
-  "runs": 441
+  "last_ok_ms": 1797492023791,
+  "last_scan_ms": 1797492021873,
+  "runs": 442
  },
  "sent_keys": {
   "SUMMARY:2026-12-16": 1797435028288
@@ -203,7 +203,7 @@
     "grade": "B",
     "id": "SH-2026-12-17T07:00:33Z-DT-S7075",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=B",
-    "last_candle_t": 1797491400000,
+    "last_candle_t": 1797491700000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -244,7 +244,7 @@
     "grade": "B",
     "id": "SH-2026-12-17T07:00:33Z-DT-S32d1",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=D",
-    "last_candle_t": 1797491400000,
+    "last_candle_t": 1797491700000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
