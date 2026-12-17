@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797492320595,
-  "last_scan_ms": 1797492317941,
-  "runs": 443
+  "last_ok_ms": 1797492650252,
+  "last_scan_ms": 1797492648256,
+  "runs": 444
  },
  "sent_keys": {
   "SUMMARY:2026-12-16": 1797435028288
@@ -197,13 +197,13 @@
     "dir": "SELL",
     "entry": 3686.46,
     "expires_ms": 1797534033620,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1797492300000,
     "first_monitor_t": 1797491100000,
     "grade": "B",
     "id": "SH-2026-12-17T07:00:33Z-DT-S7075",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=B",
-    "last_candle_t": 1797492000000,
+    "last_candle_t": 1797492300000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -227,7 +227,7 @@
     "session": "London Kill Zone",
     "sl": 3755.49,
     "spread": 0.1000000000003638,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3573.35,
     "variant": "B"
    },
@@ -238,13 +238,13 @@
     "dir": "SELL",
     "entry": 3686.46,
     "expires_ms": 1797534033620,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1797492300000,
     "first_monitor_t": 1797491100000,
     "grade": "B",
     "id": "SH-2026-12-17T07:00:33Z-DT-S32d1",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=D",
-    "last_candle_t": 1797492000000,
+    "last_candle_t": 1797492300000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -268,7 +268,7 @@
     "session": "London Kill Zone",
     "sl": 3755.49,
     "spread": 0.1000000000003638,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3573.35,
     "variant": "D"
    }
