@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797484236778,
-  "last_scan_ms": 1797484235133,
-  "runs": 416
+  "last_ok_ms": 1797484527745,
+  "last_scan_ms": 1797484525312,
+  "runs": 417
  },
  "sent_keys": {
   "SUMMARY:2026-12-16": 1797435028288
