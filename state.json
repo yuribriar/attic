@@ -35,9 +35,9 @@
  "outbox": [],
  "recent": [],
  "scan": {
-  "last_ok_ms": 1797490530636,
-  "last_scan_ms": 1797490528355,
-  "runs": 437
+  "last_ok_ms": 1797490835368,
+  "last_scan_ms": 1797490833620,
+  "runs": 438
  },
  "sent_keys": {
   "SUMMARY:2026-12-16": 1797435028288
@@ -185,9 +185,94 @@
    }
   ],
   "keys": {
+   "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=B": 1797490833620,
+   "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=D": 1797490833620,
    "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3649:83214": 1797447018104
   },
-  "open": []
+  "open": [
+   {
+    "cost_r": 0.065,
+    "created_iso": "2026-12-17T07:00:33Z",
+    "created_ms": 1797490833620,
+    "dir": "SELL",
+    "entry": 3686.46,
+    "expires_ms": 1797534033620,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797491100000,
+    "grade": "B",
+    "id": "SH-2026-12-17T07:00:33Z-DT-S7075",
+    "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=B",
+    "last_candle_t": 1797490800000,
+    "mode": "LIMIT",
+    "model": "OPTIMAL_TRADE_ENTRY",
+    "need": 70.0,
+    "parts": {
+     "data": 4,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "poi": 4,
+     "rr": 2,
+     "session": 6,
+     "struct": 16,
+     "sweep": 0,
+     "zone": 12
+    },
+    "profile": "DAYTRADE",
+    "reason": "variant:B",
+    "regime": "RANGING",
+    "rr": 1.64,
+    "score": 71.0,
+    "session": "London Kill Zone",
+    "sl": 3755.49,
+    "spread": 0.1000000000003638,
+    "status": "PENDING",
+    "tp": 3573.35,
+    "variant": "B"
+   },
+   {
+    "cost_r": 0.065,
+    "created_iso": "2026-12-17T07:00:33Z",
+    "created_ms": 1797490833620,
+    "dir": "SELL",
+    "entry": 3686.46,
+    "expires_ms": 1797534033620,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797491100000,
+    "grade": "B",
+    "id": "SH-2026-12-17T07:00:33Z-DT-S32d1",
+    "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=D",
+    "last_candle_t": 1797490800000,
+    "mode": "LIMIT",
+    "model": "OPTIMAL_TRADE_ENTRY",
+    "need": 70.0,
+    "parts": {
+     "data": 4,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "poi": 4,
+     "rr": 2,
+     "session": 6,
+     "struct": 16,
+     "sweep": 0,
+     "zone": 12
+    },
+    "profile": "DAYTRADE",
+    "reason": "variant:D",
+    "regime": "RANGING",
+    "rr": 1.64,
+    "score": 71.0,
+    "session": "London Kill Zone",
+    "sl": 3755.49,
+    "spread": 0.1000000000003638,
+    "status": "PENDING",
+    "tp": 3573.35,
+    "variant": "D"
+   }
+  ]
  },
  "telegram": {
   "last_failure": "",
