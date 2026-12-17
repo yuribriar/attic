@@ -123,9 +123,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797513337468,
-  "last_scan_ms": 1797513334101,
-  "runs": 513
+  "last_ok_ms": 1797513629958,
+  "last_scan_ms": 1797513628073,
+  "runs": 514
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -980,7 +980,7 @@
     "grade": "B",
     "id": "SH-2026-12-17T07:00:33Z-DT-S7075",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=B",
-    "last_candle_t": 1797513000000,
+    "last_candle_t": 1797513300000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -1021,7 +1021,7 @@
     "grade": "B",
     "id": "SH-2026-12-17T07:00:33Z-DT-S32d1",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=D",
-    "last_candle_t": 1797513000000,
+    "last_candle_t": 1797513300000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -1062,7 +1062,7 @@
     "grade": "A",
     "id": "SH-2026-12-17T08:25:28Z-ID-Sdd23",
     "key": "INTRADAY:SILVER_BULLET:SELL:S:3685:83217:v=B",
-    "last_candle_t": 1797513000000,
+    "last_candle_t": 1797513300000,
     "mode": "LIMIT",
     "model": "SILVER_BULLET",
     "need": 70.0,
@@ -1103,7 +1103,7 @@
     "grade": "A",
     "id": "SH-2026-12-17T08:25:28Z-ID-Scc7e",
     "key": "INTRADAY:SILVER_BULLET:SELL:S:3685:83217:v=D",
-    "last_candle_t": 1797513000000,
+    "last_candle_t": 1797513300000,
     "mode": "LIMIT",
     "model": "SILVER_BULLET",
     "need": 70.0,
