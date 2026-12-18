@@ -15,7 +15,7 @@
    "first_monitor_t": 1797603900000,
    "grade": "B",
    "id": "20261218-1420-SC-S5500",
-   "last_candle_t": 1797605100000,
+   "last_candle_t": 1797605400000,
    "mode": "LIMIT",
    "model": "OPTIMAL_TRADE_ENTRY",
    "notes": [
@@ -237,7 +237,7 @@
  "last_report_date": "",
  "last_summary_date": "2026-12-17",
  "monitor": {
-  "last_candle_t": 1797605100000
+  "last_candle_t": 1797605400000
  },
  "msg_ids": {
   "20261217-0825-SC-Sd168": 11711,
@@ -273,9 +273,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797605429543,
-  "last_scan_ms": 1797605427749,
-  "runs": 820
+  "last_ok_ms": 1797605720982,
+  "last_scan_ms": 1797605717415,
+  "runs": 821
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -1974,7 +1974,7 @@
     "grade": "B",
     "id": "SH-2026-12-17T07:00:33Z-DT-S7075",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=B",
-    "last_candle_t": 1797605100000,
+    "last_candle_t": 1797605400000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -2015,7 +2015,7 @@
     "grade": "B",
     "id": "SH-2026-12-17T07:00:33Z-DT-S32d1",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=D",
-    "last_candle_t": 1797605100000,
+    "last_candle_t": 1797605400000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -2056,7 +2056,7 @@
     "grade": "B",
     "id": "SH-2026-12-18T14:20:30Z-SC-S7de0",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3660:83222:v=B",
-    "last_candle_t": 1797605100000,
+    "last_candle_t": 1797605400000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -2097,7 +2097,7 @@
     "grade": "B",
     "id": "SH-2026-12-18T14:20:30Z-SC-Sdf26",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3660:83222:v=C",
-    "last_candle_t": 1797605100000,
+    "last_candle_t": 1797605400000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -2138,7 +2138,7 @@
     "grade": "B",
     "id": "SH-2026-12-18T14:20:30Z-SC-Sb4f6",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3660:83222:v=D",
-    "last_candle_t": 1797605100000,
+    "last_candle_t": 1797605400000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
