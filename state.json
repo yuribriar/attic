@@ -15,7 +15,7 @@
    "first_monitor_t": 1797596400000,
    "grade": "B",
    "id": "20261218-1215-SC-Sfab3",
-   "last_candle_t": 1797597600000,
+   "last_candle_t": 1797597900000,
    "mode": "LIMIT",
    "model": "OPTIMAL_TRADE_ENTRY",
    "notes": [
@@ -202,7 +202,7 @@
  "last_report_date": "",
  "last_summary_date": "2026-12-17",
  "monitor": {
-  "last_candle_t": 1797597600000
+  "last_candle_t": 1797597900000
  },
  "msg_ids": {
   "20261217-0825-SC-Sd168": 11711,
@@ -231,9 +231,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797597947504,
-  "last_scan_ms": 1797597945691,
-  "runs": 795
+  "last_ok_ms": 1797598242659,
+  "last_scan_ms": 1797598241222,
+  "runs": 796
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -1747,7 +1747,7 @@
     "grade": "B",
     "id": "SH-2026-12-17T07:00:33Z-DT-S7075",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=B",
-    "last_candle_t": 1797597600000,
+    "last_candle_t": 1797597900000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -1788,7 +1788,7 @@
     "grade": "B",
     "id": "SH-2026-12-17T07:00:33Z-DT-S32d1",
     "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3726:83210:v=D",
-    "last_candle_t": 1797597600000,
+    "last_candle_t": 1797597900000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -1829,7 +1829,7 @@
     "grade": "B",
     "id": "SH-2026-12-18T12:15:27Z-SC-Sb261",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3675:83221:v=C",
-    "last_candle_t": 1797597600000,
+    "last_candle_t": 1797597900000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -1870,7 +1870,7 @@
     "grade": "A",
     "id": "SH-2026-12-18T12:20:17Z-SC-S4ae3",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3673:83221",
-    "last_candle_t": 1797597600000,
+    "last_candle_t": 1797597900000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70.0,
@@ -1910,7 +1910,7 @@
     "grade": "A",
     "id": "SH-2026-12-18T12:20:17Z-SC-Sb52f",
     "key": "SCALP:FVG_CONTINUATION:SELL:S:3675:83221",
-    "last_candle_t": 1797597600000,
+    "last_candle_t": 1797597900000,
     "mode": "LIMIT",
     "model": "FVG_CONTINUATION",
     "need": null,
@@ -1951,7 +1951,7 @@
     "grade": "A",
     "id": "SH-2026-12-18T12:20:17Z-SC-S8a8c",
     "key": "SCALP:FVG_CONTINUATION:SELL:S:3675:83221:v=C",
-    "last_candle_t": 1797597600000,
+    "last_candle_t": 1797597900000,
     "mode": "LIMIT",
     "model": "FVG_CONTINUATION",
     "need": 70.0,
