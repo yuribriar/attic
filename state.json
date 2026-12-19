@@ -218,7 +218,7 @@
   }
  ],
  "last_report_date": "",
- "last_summary_date": "2026-12-18",
+ "last_summary_date": "2026-12-19",
  "monitor": {
   "last_candle_t": 1797609000000
  },
@@ -256,9 +256,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797693924806,
-  "last_scan_ms": 1797693922058,
-  "runs": 1114
+  "last_ok_ms": 1797694229778,
+  "last_scan_ms": 1797694226859,
+  "runs": 1115
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -272,7 +272,8 @@
   "SIG:20261218-1420-SC-S5500": 1797603630507,
   "SUMMARY:2026-12-16": 1797435028288,
   "SUMMARY:2026-12-17": 1797521429376,
-  "SUMMARY:2026-12-18": 1797607831839
+  "SUMMARY:2026-12-18": 1797607831839,
+  "SUMMARY:2026-12-19": 1797694229778
  },
  "shadow": {
   "closed": [
@@ -2184,7 +2185,7 @@
     "grade": "B",
     "id": "SH-2026-12-19T13:35:25Z-SC-Sf45a",
     "key": "SCALP:FVG_CONTINUATION:SELL:S:3661:83226",
-    "last_candle_t": 1797693600000,
+    "last_candle_t": 1797693900000,
     "mode": "LIMIT",
     "model": "FVG_CONTINUATION",
     "need": null,
@@ -2225,7 +2226,7 @@
     "grade": "B",
     "id": "SH-2026-12-19T13:35:25Z-SC-Sfe6a",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3661:83226",
-    "last_candle_t": 1797693600000,
+    "last_candle_t": 1797693900000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": null,
@@ -2259,7 +2260,7 @@
   "last_failure": "",
   "last_signal_ok": "2026-12-18T14:20:30Z",
   "last_status_ok": "2026-12-18T15:55:35Z",
-  "last_summary_ok": "2026-12-18T15:30:31Z"
+  "last_summary_ok": "2026-12-19T15:30:29Z"
  },
  "totals": {
   "expired": 3,
