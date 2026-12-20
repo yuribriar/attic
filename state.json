@@ -256,9 +256,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797773428708,
-  "last_scan_ms": 1797773425724,
-  "runs": 1379
+  "last_ok_ms": 1797773729474,
+  "last_scan_ms": 1797773726999,
+  "runs": 1380
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -2263,10 +2263,7 @@
     "variant": null
    }
   ],
-  "keys": {
-   "SCALP:FVG_CONTINUATION:SELL:S:3661:83226": 1797687325086,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3661:83226": 1797687325086
-  },
+  "keys": {},
   "open": []
  },
  "telegram": {
