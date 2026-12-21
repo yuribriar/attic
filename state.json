@@ -256,9 +256,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797818434740,
-  "last_scan_ms": 1797818432245,
-  "runs": 1518
+  "last_ok_ms": 1797818744049,
+  "last_scan_ms": 1797818741704,
+  "runs": 1519
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -2263,13 +2263,9 @@
     "status": "TIME",
     "tp": 3648.8,
     "variant": null
-   }
-  ],
-  "keys": {
-   "SCALP:FVG_CONTINUATION:BUY:B:3656:83230": 1797817523275
-  },
-  "open": [
+   },
    {
+    "cancel_reason": "opposing bearish MSS/BOS on 5m after signal",
     "cost_r": 0.129,
     "created_iso": "2026-12-21T01:45:23Z",
     "created_ms": 1797817523275,
@@ -2282,10 +2278,11 @@
     "grade": "B",
     "id": "SH-2026-12-21T01:45:23Z-SC-B58ec",
     "key": "SCALP:FVG_CONTINUATION:BUY:B:3656:83230",
-    "last_candle_t": 1797818100000,
+    "last_candle_t": 1797818400000,
     "mode": "LIMIT",
     "model": "FVG_CONTINUATION",
     "need": 70.0,
+    "outcome": "EXPIRED",
     "parts": {
      "cont": 8,
      "data": 2,
@@ -2299,18 +2296,27 @@
      "zone": 12
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "gate:regime",
     "regime": "RANGING",
+    "resolved_iso": "2026-12-21T02:05:00Z",
+    "resolved_ms": 1797818700000,
     "rr": 3.17,
     "score": 70.0,
     "session": "Asian",
     "sl": 3647.47,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3718.97,
     "variant": null
    }
-  ]
+  ],
+  "keys": {
+   "SCALP:FVG_CONTINUATION:BUY:B:3656:83230": 1797817523275
+  },
+  "open": []
  },
  "telegram": {
   "last_failure": "",
