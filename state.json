@@ -279,7 +279,7 @@
  "last_report_date": "2026-12-20",
  "last_summary_date": "2026-12-20",
  "monitor": {
-  "last_candle_t": 1797609000000
+  "last_candle_t": 1797827700000
  },
  "msg_ids": {
   "20261217-0825-SC-Sd168": 11711,
@@ -322,9 +322,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797827745787,
-  "last_scan_ms": 1797827742556,
-  "runs": 1548
+  "last_ok_ms": 1797828040017,
+  "last_scan_ms": 1797828038313,
+  "runs": 1549
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
