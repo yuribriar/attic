@@ -64,9 +64,7 @@
    }
   }
  },
- "cooldowns": {
-  "INTRADAY:SELL": 1797831342556
- },
+ "cooldowns": {},
  "created": "2026-12-15T18:35:23Z",
  "daily": {
   "2026-12-17": {
@@ -321,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797917726391,
-  "last_scan_ms": 1797917724087,
-  "runs": 1848
+  "last_ok_ms": 1797918043456,
+  "last_scan_ms": 1797918041785,
+  "runs": 1849
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
