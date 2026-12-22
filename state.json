@@ -321,9 +321,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797910828741,
-  "last_scan_ms": 1797910826327,
-  "runs": 1825
+  "last_ok_ms": 1797911128141,
+  "last_scan_ms": 1797911125405,
+  "runs": 1826
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -2870,13 +2870,13 @@
     "dir": "BUY",
     "entry": 3616.49,
     "expires_ms": 1797915630288,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1797910800000,
     "first_monitor_t": 1797910500000,
     "grade": "C",
     "id": "SH-2026-12-22T03:30:30Z-SC-B0e60",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3610:83236",
-    "last_candle_t": 1797910500000,
+    "last_candle_t": 1797910800000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
@@ -2900,7 +2900,7 @@
     "session": "Asian",
     "sl": 3603.45,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3648.11,
     "variant": null
    }
