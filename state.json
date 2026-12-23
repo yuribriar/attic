@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798033850136,
-  "last_scan_ms": 1798033848573,
-  "runs": 2234
+  "last_ok_ms": 1798034125448,
+  "last_scan_ms": 1798034122505,
+  "runs": 2235
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -3249,7 +3249,7 @@
     "grade": "C",
     "id": "SH-2026-12-23T13:45:29Z-SC-S3f2f",
     "key": "SCALP:BREAKER_BLOCK:SELL:S:3606:83242",
-    "last_candle_t": 1798033500000,
+    "last_candle_t": 1798033800000,
     "mode": "LIMIT",
     "model": "BREAKER_BLOCK",
     "need": 70,
