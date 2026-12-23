@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797989123296,
-  "last_scan_ms": 1797989121557,
-  "runs": 2085
+  "last_ok_ms": 1797989435186,
+  "last_scan_ms": 1797989433405,
+  "runs": 2086
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -2895,9 +2895,93 @@
    }
   ],
   "keys": {
-   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3610:83236": 1797910230288
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3608:83240": 1797989433405,
+   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3610:83236": 1797910230288,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3609:83239": 1797989433405
   },
-  "open": []
+  "open": [
+   {
+    "cost_r": 0.159,
+    "created_iso": "2026-12-23T01:30:33Z",
+    "created_ms": 1797989433405,
+    "dir": "SELL",
+    "entry": 3603.21,
+    "expires_ms": 1797994833405,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797989700000,
+    "grade": "C",
+    "id": "SH-2026-12-23T01:30:33Z-SC-Sd402",
+    "key": "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3608:83240",
+    "last_candle_t": 1797989400000,
+    "mode": "LIMIT",
+    "model": "LIQ_SWEEP_MSS_FVG",
+    "need": 70,
+    "parts": {
+     "data": 2,
+     "htf": 15,
+     "induce": 3,
+     "pd": 4,
+     "rr": 5,
+     "session": -3,
+     "struct": 18,
+     "sweep": 8,
+     "zone": 13
+    },
+    "profile": "SCALP",
+    "reason": "score",
+    "regime": "VOLATILE",
+    "rr": 2.31,
+    "score": 65.0,
+    "session": "Asian",
+    "sl": 3617.0,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3571.4,
+    "variant": null
+   },
+   {
+    "cost_r": 0.181,
+    "created_iso": "2026-12-23T01:30:33Z",
+    "created_ms": 1797989433405,
+    "dir": "SELL",
+    "entry": 3604.91,
+    "expires_ms": 1797994833405,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797989700000,
+    "grade": "C",
+    "id": "SH-2026-12-23T01:30:33Z-SC-Sb8da",
+    "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3609:83239",
+    "last_candle_t": 1797989400000,
+    "mode": "LIMIT",
+    "model": "OPTIMAL_TRADE_ENTRY",
+    "need": 70,
+    "parts": {
+     "data": 2,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "poi": 4,
+     "rr": 5,
+     "session": -3,
+     "struct": 18,
+     "sweep": 0,
+     "zone": 12
+    },
+    "profile": "SCALP",
+    "reason": "score",
+    "regime": "VOLATILE",
+    "rr": 2.77,
+    "score": 65.0,
+    "session": "Asian",
+    "sl": 3617.0,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3571.4,
+    "variant": null
+   }
+  ]
  },
  "telegram": {
   "last_failure": "",
