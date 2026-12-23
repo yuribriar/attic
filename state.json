@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798005635134,
-  "last_scan_ms": 1798005632597,
-  "runs": 2140
+  "last_ok_ms": 1798005927493,
+  "last_scan_ms": 1798005925888,
+  "runs": 2141
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -3030,21 +3030,14 @@
     "status": "TIME",
     "tp": 3571.4,
     "variant": null
-   }
-  ],
-  "keys": {
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3606:83239": 1797989723577,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3608:83240": 1797989433405,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3609:83240": 1797990346166,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3609:83239": 1797989433405
-  },
-  "open": [
+   },
    {
     "cost_r": 0.181,
     "created_iso": "2026-12-23T01:30:33Z",
     "created_ms": 1797989433405,
     "dir": "SELL",
     "entry": 3604.91,
+    "exit_px": 3594.1,
     "expires_ms": 1797994833405,
     "filled": true,
     "filled_ms": 1797991500000,
@@ -3052,10 +3045,11 @@
     "grade": "C",
     "id": "SH-2026-12-23T01:30:33Z-SC-Sb8da",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3609:83239",
-    "last_candle_t": 1798005300000,
+    "last_candle_t": 1798005600000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
+    "outcome": "TIME",
     "parts": {
      "data": 2,
      "htf": 15,
@@ -3069,18 +3063,30 @@
      "zone": 12
     },
     "profile": "SCALP",
+    "r": 0.73,
+    "r_gross": 0.89,
+    "r_net": 0.73,
     "reason": "score",
     "regime": "VOLATILE",
+    "resolved_iso": "2026-12-23T06:05:25Z",
+    "resolved_ms": 1798005925888,
     "rr": 2.77,
     "score": 65.0,
     "session": "Asian",
     "sl": 3617.0,
     "spread": 0.09999999999990905,
-    "status": "OPEN",
+    "status": "TIME",
     "tp": 3571.4,
     "variant": null
    }
-  ]
+  ],
+  "keys": {
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3606:83239": 1797989723577,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3608:83240": 1797989433405,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3609:83240": 1797990346166,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3609:83239": 1797989433405
+  },
+  "open": []
  },
  "telegram": {
   "last_failure": "",
