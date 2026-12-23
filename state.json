@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1797990029904,
-  "last_scan_ms": 1797990026798,
-  "runs": 2088
+  "last_ok_ms": 1797990348015,
+  "last_scan_ms": 1797990346166,
+  "runs": 2089
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -2897,6 +2897,7 @@
   "keys": {
    "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3606:83239": 1797989723577,
    "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3608:83240": 1797989433405,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3609:83240": 1797990346166,
    "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3610:83236": 1797910230288,
    "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3609:83239": 1797989433405
   },
@@ -2914,7 +2915,7 @@
     "grade": "C",
     "id": "SH-2026-12-23T01:30:33Z-SC-Sd402",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3608:83240",
-    "last_candle_t": 1797989700000,
+    "last_candle_t": 1797990000000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
@@ -2954,7 +2955,7 @@
     "grade": "C",
     "id": "SH-2026-12-23T01:30:33Z-SC-Sb8da",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3609:83239",
-    "last_candle_t": 1797989700000,
+    "last_candle_t": 1797990000000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
@@ -2995,7 +2996,7 @@
     "grade": "C",
     "id": "SH-2026-12-23T01:35:23Z-SC-S394f",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3606:83239",
-    "last_candle_t": 1797989700000,
+    "last_candle_t": 1797990000000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
@@ -3019,6 +3020,46 @@
     "spread": 0.09999999999990905,
     "status": "PENDING",
     "tp": 3571.4,
+    "variant": null
+   },
+   {
+    "cost_r": 0.23,
+    "created_iso": "2026-12-23T01:45:46Z",
+    "created_ms": 1797990346166,
+    "dir": "SELL",
+    "entry": 3603.21,
+    "expires_ms": 1797995746166,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1797990600000,
+    "grade": "B",
+    "id": "SH-2026-12-23T01:45:46Z-SC-S4dd5",
+    "key": "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3609:83240",
+    "last_candle_t": 1797990300000,
+    "mode": "LIMIT",
+    "model": "LIQ_SWEEP_MSS_FVG",
+    "need": 78.0,
+    "parts": {
+     "data": 2,
+     "htf": 15,
+     "induce": 3,
+     "pd": 4,
+     "rr": 8,
+     "session": -3,
+     "struct": 18,
+     "sweep": 13,
+     "zone": 10
+    },
+    "profile": "SCALP",
+    "reason": "gate:regime",
+    "regime": "VOLATILE",
+    "rr": 3.34,
+    "score": 70.0,
+    "session": "Asian",
+    "sl": 3612.73,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3571.41,
     "variant": null
    }
   ]
