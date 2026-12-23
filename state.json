@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798020328678,
-  "last_scan_ms": 1798020325268,
-  "runs": 2189
+  "last_ok_ms": 1798020632640,
+  "last_scan_ms": 1798020630637,
+  "runs": 2190
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -3102,7 +3102,7 @@
     "grade": "A",
     "id": "SH-2026-12-23T10:00:35Z-SC-Sa317",
     "key": "SCALP:JUDAS_SWING:SELL:S:3613:83241",
-    "last_candle_t": 1798020000000,
+    "last_candle_t": 1798020300000,
     "mode": "LIMIT",
     "model": "JUDAS_SWING",
     "need": null,
@@ -3144,7 +3144,7 @@
     "grade": "B",
     "id": "SH-2026-12-23T10:00:35Z-SC-Sdcff",
     "key": "SCALP:TURTLE_SOUP:SELL:S:3611:83241",
-    "last_candle_t": 1798020000000,
+    "last_candle_t": 1798020300000,
     "mode": "LIMIT",
     "model": "TURTLE_SOUP",
     "need": null,
