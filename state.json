@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798034435645,
-  "last_scan_ms": 1798034433740,
-  "runs": 2236
+  "last_ok_ms": 1798034741651,
+  "last_scan_ms": 1798034739731,
+  "runs": 2237
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -3223,20 +3223,9 @@
     "status": "EXPIRED",
     "tp": 3594.81,
     "variant": null
-   }
-  ],
-  "keys": {
-   "SCALP:BREAKER_BLOCK:SELL:S:3606:83242": 1798033529628,
-   "SCALP:JUDAS_SWING:SELL:S:3613:83241": 1798020035261,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3606:83239": 1797989723577,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3608:83240": 1797989433405,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3609:83240": 1797990346166,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3609:83239": 1797989433405,
-   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3614:83241": 1798028124519,
-   "SCALP:TURTLE_SOUP:SELL:S:3611:83241": 1798020035261
-  },
-  "open": [
+   },
    {
+    "cancel_reason": "price moved 80% to target without filling",
     "cost_r": 0.132,
     "created_iso": "2026-12-23T13:45:29Z",
     "created_ms": 1798033529628,
@@ -3253,6 +3242,7 @@
     "mode": "LIMIT",
     "model": "BREAKER_BLOCK",
     "need": 70,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 4,
      "htf": 15,
@@ -3264,18 +3254,34 @@
      "zone": 12
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "score",
     "regime": "RANGING",
+    "resolved_iso": "2026-12-23T14:00:00Z",
+    "resolved_ms": 1798034400000,
     "rr": 1.63,
     "score": 69.0,
     "session": "NY Kill Zone",
     "sl": 3615.0,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3571.5,
     "variant": null
    }
-  ]
+  ],
+  "keys": {
+   "SCALP:BREAKER_BLOCK:SELL:S:3606:83242": 1798033529628,
+   "SCALP:JUDAS_SWING:SELL:S:3613:83241": 1798020035261,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3606:83239": 1797989723577,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3608:83240": 1797989433405,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3609:83240": 1797990346166,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3609:83239": 1797989433405,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3614:83241": 1798028124519,
+   "SCALP:TURTLE_SOUP:SELL:S:3611:83241": 1798020035261
+  },
+  "open": []
  },
  "telegram": {
   "last_failure": "",
