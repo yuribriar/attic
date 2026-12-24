@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798147236274,
-  "last_scan_ms": 1798147234430,
-  "runs": 2612
+  "last_ok_ms": 1798147526745,
+  "last_scan_ms": 1798147524334,
+  "runs": 2613
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -3699,19 +3699,7 @@
     "status": "EXPIRED",
     "tp": 3650.76,
     "variant": null
-   }
-  ],
-  "keys": {
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3631:83246": 1798142124041,
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3633:83246": 1798142124041,
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3634:83246": 1798142124041,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3628:83243": 1798070435631,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3629:83243": 1798070435631,
-   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3631:83243": 1798070435631,
-   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3607:83243": 1798073722783,
-   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3630:83246": 1798137924800
-  },
-  "open": [
+   },
    {
     "cost_r": 0.297,
     "created_iso": "2026-12-24T19:55:24Z",
@@ -3725,10 +3713,11 @@
     "grade": "C",
     "id": "SH-2026-12-24T19:55:24Z-SC-B185f",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3634:83246",
-    "last_candle_t": 1798146900000,
+    "last_candle_t": 1798147200000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 15,
@@ -3741,14 +3730,19 @@
      "zone": 10
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "gate:cost",
     "regime": "RANGING",
+    "resolved_iso": "2026-12-24T21:25:24Z",
+    "resolved_ms": 1798147524334,
     "rr": 2.0,
     "score": 68.0,
     "session": "New York",
     "sl": 3628.61,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3650.87,
     "variant": null
    },
@@ -3765,10 +3759,11 @@
     "grade": "C",
     "id": "SH-2026-12-24T19:55:24Z-SC-Bf91d",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3631:83246",
-    "last_candle_t": 1798146900000,
+    "last_candle_t": 1798147200000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 15,
@@ -3780,14 +3775,19 @@
      "zone": 10
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "gate:cost",
     "regime": "RANGING",
+    "resolved_iso": "2026-12-24T21:25:24Z",
+    "resolved_ms": 1798147524334,
     "rr": 2.72,
     "score": 61.0,
     "session": "New York",
     "sl": 3627.8,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3656.57,
     "variant": null
    },
@@ -3804,10 +3804,11 @@
     "grade": "C",
     "id": "SH-2026-12-24T19:55:24Z-SC-B767a",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3633:83246",
-    "last_candle_t": 1798146900000,
+    "last_candle_t": 1798147200000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 15,
@@ -3819,18 +3820,34 @@
      "zone": 10
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "gate:cost",
     "regime": "RANGING",
+    "resolved_iso": "2026-12-24T21:25:24Z",
+    "resolved_ms": 1798147524334,
     "rr": 2.72,
     "score": 61.0,
     "session": "New York",
     "sl": 3627.8,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3656.57,
     "variant": null
    }
-  ]
+  ],
+  "keys": {
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3631:83246": 1798142124041,
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3633:83246": 1798142124041,
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3634:83246": 1798142124041,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3628:83243": 1798070435631,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3629:83243": 1798070435631,
+   "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3631:83243": 1798070435631,
+   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3607:83243": 1798073722783,
+   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3630:83246": 1798137924800
+  },
+  "open": []
  },
  "telegram": {
   "last_failure": "",
