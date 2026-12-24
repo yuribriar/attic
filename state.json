@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798080637528,
-  "last_scan_ms": 1798080634390,
-  "runs": 2390
+  "last_ok_ms": 1798080925023,
+  "last_scan_ms": 1798080921638,
+  "runs": 2391
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -3635,7 +3635,7 @@
     "grade": "B",
     "id": "SH-2026-12-23T16:00:38Z-DT-S20a9",
     "key": "DAYTRADE:SILVER_BULLET:SELL:S:3613:83241",
-    "last_candle_t": 1798080300000,
+    "last_candle_t": 1798080600000,
     "mode": "LIMIT",
     "model": "SILVER_BULLET",
     "need": 78.0,
