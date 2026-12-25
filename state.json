@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798228232262,
-  "last_scan_ms": 1798228229946,
-  "runs": 2882
+  "last_ok_ms": 1798228545561,
+  "last_scan_ms": 1798228544009,
+  "runs": 2883
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -3838,11 +3838,7 @@
     "variant": null
    }
   ],
-  "keys": {
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3631:83246": 1798142124041,
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3633:83246": 1798142124041,
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3634:83246": 1798142124041
-  },
+  "keys": {},
   "open": []
  },
  "telegram": {
