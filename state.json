@@ -274,7 +274,7 @@
   }
  ],
  "last_report_date": "2026-12-20",
- "last_summary_date": "2026-12-25",
+ "last_summary_date": "2026-12-26",
  "monitor": {
   "last_candle_t": 1797860700000
  },
@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798298744023,
-  "last_scan_ms": 1798298742615,
-  "runs": 3117
+  "last_ok_ms": 1798299032667,
+  "last_scan_ms": 1798299029234,
+  "runs": 3118
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -346,7 +346,8 @@
   "SUMMARY:2026-12-22": 1797953428978,
   "SUMMARY:2026-12-23": 1798039831167,
   "SUMMARY:2026-12-24": 1798126234914,
-  "SUMMARY:2026-12-25": 1798212629418
+  "SUMMARY:2026-12-25": 1798212629418,
+  "SUMMARY:2026-12-26": 1798299032668
  },
  "shadow": {
   "closed": [
@@ -3845,7 +3846,7 @@
   "last_failure": "",
   "last_signal_ok": "2026-12-21T04:35:42Z",
   "last_status_ok": "2026-12-21T13:50:21Z",
-  "last_summary_ok": "2026-12-25T15:30:29Z"
+  "last_summary_ok": "2026-12-26T15:30:32Z"
  },
  "totals": {
   "expired": 3,
