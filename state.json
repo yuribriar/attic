@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798406740788,
-  "last_scan_ms": 1798406738773,
-  "runs": 3477
+  "last_ok_ms": 1798407030487,
+  "last_scan_ms": 1798407027272,
+  "runs": 3478
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -3852,13 +3852,13 @@
     "dir": "BUY",
     "entry": 3645.53,
     "expires_ms": 1798419041236,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1798406700000,
     "first_monitor_t": 1798404900000,
     "grade": "C",
     "id": "SH-2026-12-27T20:50:41Z-ID-B4750",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3644:83257",
-    "last_candle_t": 1798406400000,
+    "last_candle_t": 1798406700000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
@@ -3880,7 +3880,7 @@
     "session": "New York",
     "sl": 3639.4,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3661.27,
     "variant": null
    }
