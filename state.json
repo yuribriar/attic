@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798491024516,
-  "last_scan_ms": 1798491022649,
-  "runs": 3758
+  "last_ok_ms": 1798491342419,
+  "last_scan_ms": 1798491339103,
+  "runs": 3759
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -3982,7 +3982,6 @@
    }
   ],
   "keys": {
-   "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3644:83257": 1798404641236,
    "INTRADAY:LIQ_SWEEP_MSS_FVG:SELL:S:3648:83259": 1798419645553,
    "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3662:83259": 1798419922142
   },
