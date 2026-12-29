@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798534527685,
-  "last_scan_ms": 1798534524496,
-  "runs": 3898
+  "last_ok_ms": 1798534836118,
+  "last_scan_ms": 1798534833733,
+  "runs": 3899
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -4173,7 +4173,8 @@
    "INTRADAY:OPTIMAL_TRADE_ENTRY:BUY:B:3587:83263": 1798502434150,
    "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3616:83264": 1798511122716,
    "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3617:83264": 1798511122716,
-   "SCALP:SILVER_BULLET:SELL:S:3621:83265": 1798531231902
+   "SCALP:SILVER_BULLET:SELL:S:3621:83265": 1798531231902,
+   "SCALP:SILVER_BULLET:SELL:S:3624:83265": 1798534833733
   },
   "open": [
    {
@@ -4189,7 +4190,7 @@
     "grade": "C",
     "id": "SH-2026-12-29T01:00:40Z-ID-B1504",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3589:83263",
-    "last_candle_t": 1798534200000,
+    "last_candle_t": 1798534500000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
@@ -4213,6 +4214,47 @@
     "spread": 0.09999999999990905,
     "status": "OPEN",
     "tp": 3645.19,
+    "variant": null
+   },
+   {
+    "cost_r": 0.364,
+    "created_iso": "2026-12-29T09:00:33Z",
+    "created_ms": 1798534833733,
+    "dir": "SELL",
+    "entry": 3622.22,
+    "expires_ms": 1798540233733,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1798535100000,
+    "grade": "B",
+    "id": "SH-2026-12-29T09:00:33Z-SC-S5242",
+    "key": "SCALP:SILVER_BULLET:SELL:S:3624:83265",
+    "last_candle_t": 1798534800000,
+    "mode": "LIMIT",
+    "model": "SILVER_BULLET",
+    "need": null,
+    "parts": {
+     "data": 4,
+     "gate": 5,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "rr": 5,
+     "session": 6,
+     "struct": 11,
+     "sweep": 9,
+     "zone": 7
+    },
+    "profile": "SCALP",
+    "reason": "gate:cost",
+    "regime": "VOLATILE",
+    "rr": 2.67,
+    "score": 74.0,
+    "session": "London Kill Zone",
+    "sl": 3628.27,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3606.05,
     "variant": null
    }
   ]
