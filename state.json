@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798538125472,
-  "last_scan_ms": 1798538122831,
-  "runs": 3909
+  "last_ok_ms": 1798538436323,
+  "last_scan_ms": 1798538433843,
+  "runs": 3910
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -4221,6 +4221,7 @@
    "INTRADAY:OPTIMAL_TRADE_ENTRY:BUY:B:3587:83263": 1798502434150,
    "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3616:83264": 1798511122716,
    "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3617:83264": 1798511122716,
+   "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3626:83265": 1798538433843,
    "SCALP:SILVER_BULLET:SELL:S:3621:83265": 1798531231902,
    "SCALP:SILVER_BULLET:SELL:S:3624:83265": 1798534833733
   },
@@ -4238,7 +4239,7 @@
     "grade": "C",
     "id": "SH-2026-12-29T01:00:40Z-ID-B1504",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3589:83263",
-    "last_candle_t": 1798537800000,
+    "last_candle_t": 1798538100000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
@@ -4262,6 +4263,47 @@
     "spread": 0.09999999999990905,
     "status": "OPEN",
     "tp": 3645.19,
+    "variant": null
+   },
+   {
+    "cost_r": 0.264,
+    "created_iso": "2026-12-29T10:00:33Z",
+    "created_ms": 1798538433843,
+    "dir": "SELL",
+    "entry": 3619.69,
+    "expires_ms": 1798543833843,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1798538700000,
+    "grade": "C",
+    "id": "SH-2026-12-29T10:00:33Z-SC-S7a1a",
+    "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3626:83265",
+    "last_candle_t": 1798538400000,
+    "mode": "LIMIT",
+    "model": "OPTIMAL_TRADE_ENTRY",
+    "need": null,
+    "parts": {
+     "data": 4,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "poi": 4,
+     "rr": 5,
+     "session": 0,
+     "struct": 14,
+     "sweep": 0,
+     "zone": 12
+    },
+    "profile": "SCALP",
+    "reason": "gate:cost",
+    "regime": "VOLATILE",
+    "rr": 2.59,
+    "score": 66.0,
+    "session": "London",
+    "sl": 3628.03,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3598.09,
     "variant": null
    }
   ]
