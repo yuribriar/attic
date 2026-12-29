@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798511125303,
-  "last_scan_ms": 1798511122716,
-  "runs": 3824
+  "last_ok_ms": 1798511727988,
+  "last_scan_ms": 1798511725015,
+  "runs": 3825
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -4049,7 +4049,7 @@
     "grade": "C",
     "id": "SH-2026-12-29T01:00:40Z-ID-B1504",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3589:83263",
-    "last_candle_t": 1798510800000,
+    "last_candle_t": 1798511400000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
@@ -4082,13 +4082,13 @@
     "dir": "SELL",
     "entry": 3608.91,
     "expires_ms": 1798516522716,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1798511400000,
     "first_monitor_t": 1798511400000,
     "grade": "C",
     "id": "SH-2026-12-29T02:25:22Z-SC-Sf4b6",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:SELL:S:3616:83264",
-    "last_candle_t": 1798511100000,
+    "last_candle_t": 1798511400000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
@@ -4111,7 +4111,7 @@
     "session": "Asian",
     "sl": 3620.87,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3571.4,
     "variant": null
    },
@@ -4122,13 +4122,13 @@
     "dir": "SELL",
     "entry": 3610.38,
     "expires_ms": 1798516522716,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1798511400000,
     "first_monitor_t": 1798511400000,
     "grade": "C",
     "id": "SH-2026-12-29T02:25:22Z-SC-S115b",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:SELL:S:3617:83264",
-    "last_candle_t": 1798511100000,
+    "last_candle_t": 1798511400000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70,
@@ -4152,7 +4152,7 @@
     "session": "Asian",
     "sl": 3620.87,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3587.1,
     "variant": null
    }
