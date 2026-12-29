@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798538436323,
-  "last_scan_ms": 1798538433843,
-  "runs": 3910
+  "last_ok_ms": 1798538724555,
+  "last_scan_ms": 1798538721485,
+  "runs": 3911
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -4239,7 +4239,7 @@
     "grade": "C",
     "id": "SH-2026-12-29T01:00:40Z-ID-B1504",
     "key": "INTRADAY:LIQ_SWEEP_MSS_FVG:BUY:B:3589:83263",
-    "last_candle_t": 1798538100000,
+    "last_candle_t": 1798538400000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": 70,
