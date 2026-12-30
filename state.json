@@ -319,9 +319,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798664141612,
-  "last_scan_ms": 1798664139421,
-  "runs": 4328
+  "last_ok_ms": 1798664438655,
+  "last_scan_ms": 1798664436521,
+  "runs": 4329
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -4505,9 +4505,52 @@
    }
   ],
   "keys": {
+   "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3572:83268": 1798664436521,
    "INTRADAY:OPTIMAL_TRADE_ENTRY:SELL:S:3572:83269": 1798643425657
   },
-  "open": []
+  "open": [
+   {
+    "cost_r": 0.147,
+    "created_iso": "2026-12-30T21:00:36Z",
+    "created_ms": 1798664436521,
+    "dir": "SELL",
+    "entry": 3552.27,
+    "expires_ms": 1798707636521,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1798664700000,
+    "grade": "C",
+    "id": "SH-2026-12-30T21:00:36Z-DT-S002f",
+    "key": "DAYTRADE:OPTIMAL_TRADE_ENTRY:SELL:S:3572:83268",
+    "last_candle_t": 1798664400000,
+    "mode": "LIMIT",
+    "model": "OPTIMAL_TRADE_ENTRY",
+    "need": 70,
+    "parts": {
+     "data": 2,
+     "htf": 15,
+     "ote": 6,
+     "pd": 6,
+     "poi": 4,
+     "rr": 8,
+     "session": 0,
+     "struct": 13,
+     "sweep": 0,
+     "zone": 9
+    },
+    "profile": "DAYTRADE",
+    "reason": "score",
+    "regime": "VOLATILE",
+    "rr": 4.14,
+    "score": 63.0,
+    "session": "Off-hours",
+    "sl": 3581.71,
+    "spread": 0.1000000000003638,
+    "status": "PENDING",
+    "tp": 3430.26,
+    "variant": null
+   }
+  ]
  },
  "telegram": {
   "last_failure": "",
