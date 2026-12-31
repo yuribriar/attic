@@ -371,9 +371,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798731640432,
-  "last_scan_ms": 1798731638243,
-  "runs": 4553
+  "last_ok_ms": 1798731946257,
+  "last_scan_ms": 1798731942835,
+  "runs": 4554
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -5016,7 +5016,7 @@
     "grade": "B",
     "id": "SH-2026-12-31T15:10:43Z-SC-Be16d",
     "key": "SCALP:SILVER_BULLET:BUY:B:3579:83274",
-    "last_candle_t": 1798731300000,
+    "last_candle_t": 1798731600000,
     "mode": "LIMIT",
     "model": "SILVER_BULLET",
     "need": 78.0,
