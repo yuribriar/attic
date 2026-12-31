@@ -319,7 +319,7 @@
   }
  ],
  "last_report_date": "2026-12-27",
- "last_summary_date": "2026-12-30",
+ "last_summary_date": "2026-12-31",
  "monitor": {
   "last_candle_t": 1798729200000
  },
@@ -371,9 +371,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798730743093,
-  "last_scan_ms": 1798730740986,
-  "runs": 4550
+  "last_ok_ms": 1798731030619,
+  "last_scan_ms": 1798731027929,
+  "runs": 4551
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -406,7 +406,8 @@
   "SUMMARY:2026-12-27": 1798385430446,
   "SUMMARY:2026-12-28": 1798471831575,
   "SUMMARY:2026-12-29": 1798558232305,
-  "SUMMARY:2026-12-30": 1798644643093
+  "SUMMARY:2026-12-30": 1798644643093,
+  "SUMMARY:2026-12-31": 1798731030619
  },
  "shadow": {
   "closed": [
@@ -4967,7 +4968,7 @@
     "grade": "B",
     "id": "SH-2026-12-31T14:55:18Z-SC-Bc437",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3552:83274",
-    "last_candle_t": 1798730400000,
+    "last_candle_t": 1798730700000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": 70.0,
@@ -5008,7 +5009,7 @@
     "grade": "B",
     "id": "SH-2026-12-31T15:10:43Z-SC-Be16d",
     "key": "SCALP:SILVER_BULLET:BUY:B:3579:83274",
-    "last_candle_t": 1798730400000,
+    "last_candle_t": 1798730700000,
     "mode": "LIMIT",
     "model": "SILVER_BULLET",
     "need": 78.0,
@@ -5042,7 +5043,7 @@
   "last_failure": "",
   "last_signal_ok": "2026-12-31T14:55:18Z",
   "last_status_ok": "2026-12-31T15:05:15Z",
-  "last_summary_ok": "2026-12-30T15:30:43Z"
+  "last_summary_ok": "2026-12-31T15:30:30Z"
  },
  "totals": {
   "cancelled": 1,
