@@ -64,9 +64,7 @@
    }
   }
  },
- "cooldowns": {
-  "SCALP:BUY": 1798730118218
- },
+ "cooldowns": {},
  "created": "2026-12-15T18:35:23Z",
  "daily": {
   "2026-12-17": {
@@ -371,9 +369,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798816223922,
-  "last_scan_ms": 1798816221998,
-  "runs": 4835
+  "last_ok_ms": 1798816522882,
+  "last_scan_ms": 1798816520454,
+  "runs": 4836
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -5036,9 +5034,7 @@
     "variant": null
    }
   ],
-  "keys": {
-   "SCALP:SILVER_BULLET:BUY:B:3579:83274": 1798729843434
-  },
+  "keys": {},
   "open": []
  },
  "telegram": {
