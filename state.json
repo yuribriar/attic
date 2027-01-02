@@ -317,7 +317,7 @@
   }
  ],
  "last_report_date": "2026-12-27",
- "last_summary_date": "2027-01-01",
+ "last_summary_date": "2027-01-02",
  "monitor": {
   "last_candle_t": 1798729200000
  },
@@ -369,9 +369,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798903540390,
-  "last_scan_ms": 1798903537309,
-  "runs": 5126
+  "last_ok_ms": 1798903829723,
+  "last_scan_ms": 1798903826572,
+  "runs": 5127
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -406,7 +406,8 @@
   "SUMMARY:2026-12-29": 1798558232305,
   "SUMMARY:2026-12-30": 1798644643093,
   "SUMMARY:2026-12-31": 1798731030619,
-  "SUMMARY:2027-01-01": 1798817429626
+  "SUMMARY:2027-01-01": 1798817429626,
+  "SUMMARY:2027-01-02": 1798903829723
  },
  "shadow": {
   "closed": [
@@ -5225,18 +5226,61 @@
    }
   ],
   "keys": {
+   "INTRADAY:SILVER_BULLET:SELL:S:3562:83282": 1798903826572,
    "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3556:83280": 1798871424934,
    "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3557:83280": 1798871424934,
    "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3554:83281": 1798893920570,
    "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3555:83280": 1798871717320
   },
-  "open": []
+  "open": [
+   {
+    "cost_r": 0.303,
+    "created_iso": "2027-01-02T15:30:26Z",
+    "created_ms": 1798903826572,
+    "dir": "SELL",
+    "entry": 3556.93,
+    "expires_ms": 1798918226572,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1798904100000,
+    "grade": "B",
+    "id": "SH-2027-01-02T15:30:26Z-ID-S8d12",
+    "key": "INTRADAY:SILVER_BULLET:SELL:S:3562:83282",
+    "last_candle_t": 1798903800000,
+    "mode": "LIMIT",
+    "model": "SILVER_BULLET",
+    "need": null,
+    "parts": {
+     "data": 2,
+     "gate": 5,
+     "htf": 15,
+     "ote": 3,
+     "pd": 4,
+     "rr": 8,
+     "session": 5,
+     "struct": 17,
+     "sweep": 8,
+     "zone": 10
+    },
+    "profile": "INTRADAY",
+    "reason": "gate:cost",
+    "regime": "TRENDING",
+    "rr": 5.33,
+    "score": 77.0,
+    "session": "London/NY Overlap",
+    "sl": 3565.38,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3511.9,
+    "variant": null
+   }
+  ]
  },
  "telegram": {
   "last_failure": "",
   "last_signal_ok": "2026-12-31T14:55:18Z",
   "last_status_ok": "2026-12-31T15:05:15Z",
-  "last_summary_ok": "2027-01-01T15:30:29Z"
+  "last_summary_ok": "2027-01-02T15:30:29Z"
  },
  "totals": {
   "cancelled": 1,
