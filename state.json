@@ -369,9 +369,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798872625816,
-  "last_scan_ms": 1798872623433,
-  "runs": 5023
+  "last_ok_ms": 1798872922411,
+  "last_scan_ms": 1798872919537,
+  "runs": 5024
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -5033,15 +5033,9 @@
     "status": "SL",
     "tp": 3624.84,
     "variant": null
-   }
-  ],
-  "keys": {
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3556:83280": 1798871424934,
-   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3557:83280": 1798871424934,
-   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3555:83280": 1798871717320
-  },
-  "open": [
+   },
    {
+    "cancel_reason": "opposing bearish MSS/BOS on 5m after signal",
     "cost_r": 0.511,
     "created_iso": "2027-01-02T06:30:24Z",
     "created_ms": 1798871424934,
@@ -5054,10 +5048,11 @@
     "grade": "C",
     "id": "SH-2027-01-02T06:30:24Z-SC-B5890",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3556:83280",
-    "last_candle_t": 1798872300000,
+    "last_candle_t": 1798872600000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 15,
@@ -5070,18 +5065,24 @@
      "zone": 10
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "gate:cost",
     "regime": "TRENDING",
+    "resolved_iso": "2027-01-02T06:55:00Z",
+    "resolved_ms": 1798872900000,
     "rr": 2.63,
     "score": 60.0,
     "session": "Off-hours",
     "sl": 3553.95,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3569.36,
     "variant": null
    },
    {
+    "cancel_reason": "opposing bearish MSS/BOS on 5m after signal",
     "cost_r": 0.511,
     "created_iso": "2027-01-02T06:30:24Z",
     "created_ms": 1798871424934,
@@ -5094,10 +5095,11 @@
     "grade": "C",
     "id": "SH-2027-01-02T06:30:24Z-SC-Bff29",
     "key": "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3557:83280",
-    "last_candle_t": 1798872300000,
+    "last_candle_t": 1798872600000,
     "mode": "LIMIT",
     "model": "LIQ_SWEEP_MSS_FVG",
     "need": null,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 2,
      "htf": 15,
@@ -5110,18 +5112,24 @@
      "zone": 10
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "gate:cost",
     "regime": "TRENDING",
+    "resolved_iso": "2027-01-02T06:55:00Z",
+    "resolved_ms": 1798872900000,
     "rr": 2.63,
     "score": 60.0,
     "session": "Off-hours",
     "sl": 3553.95,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3569.36,
     "variant": null
    },
    {
+    "cancel_reason": "opposing bearish MSS/BOS on 5m after signal",
     "cost_r": 0.597,
     "created_iso": "2027-01-02T06:35:17Z",
     "created_ms": 1798871717320,
@@ -5134,10 +5142,11 @@
     "grade": "C",
     "id": "SH-2027-01-02T06:35:17Z-SC-Bd229",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3555:83280",
-    "last_candle_t": 1798872300000,
+    "last_candle_t": 1798872600000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": null,
+    "outcome": "EXPIRED",
     "parts": {
      "data": 0,
      "htf": 15,
@@ -5151,18 +5160,29 @@
      "zone": 12
     },
     "profile": "SCALP",
+    "r": 0.0,
+    "r_gross": 0.0,
+    "r_net": 0.0,
     "reason": "gate:cost",
     "regime": "TRENDING",
+    "resolved_iso": "2027-01-02T06:55:00Z",
+    "resolved_ms": 1798872900000,
     "rr": 3.13,
     "score": 66.0,
     "session": "Off-hours",
     "sl": 3553.55,
     "spread": 0.29999999999972715,
-    "status": "PENDING",
+    "status": "EXPIRED",
     "tp": 3569.25,
     "variant": null
    }
-  ]
+  ],
+  "keys": {
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3556:83280": 1798871424934,
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3557:83280": 1798871424934,
+   "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3555:83280": 1798871717320
+  },
+  "open": []
  },
  "telegram": {
   "last_failure": "",
