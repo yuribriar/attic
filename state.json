@@ -369,9 +369,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798898719832,
-  "last_scan_ms": 1798898718250,
-  "runs": 5110
+  "last_ok_ms": 1798899024567,
+  "last_scan_ms": 1798899021038,
+  "runs": 5111
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -5191,13 +5191,13 @@
     "dir": "BUY",
     "entry": 3557.82,
     "expires_ms": 1798899320570,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1798898700000,
     "first_monitor_t": 1798894200000,
     "grade": "B",
     "id": "SH-2027-01-02T12:45:20Z-SC-Bb33c",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3554:83281",
-    "last_candle_t": 1798898400000,
+    "last_candle_t": 1798898700000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": null,
@@ -5221,7 +5221,7 @@
     "session": "NY Kill Zone",
     "sl": 3553.11,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3573.84,
     "variant": null
    }
