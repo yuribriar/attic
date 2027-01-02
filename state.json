@@ -369,9 +369,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798871120853,
-  "last_scan_ms": 1798871118568,
-  "runs": 5018
+  "last_ok_ms": 1798871427534,
+  "last_scan_ms": 1798871424934,
+  "runs": 5019
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -5035,8 +5035,92 @@
     "variant": null
    }
   ],
-  "keys": {},
-  "open": []
+  "keys": {
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3556:83280": 1798871424934,
+   "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3557:83280": 1798871424934
+  },
+  "open": [
+   {
+    "cost_r": 0.511,
+    "created_iso": "2027-01-02T06:30:24Z",
+    "created_ms": 1798871424934,
+    "dir": "BUY",
+    "entry": 3558.19,
+    "expires_ms": 1798876824934,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1798871700000,
+    "grade": "C",
+    "id": "SH-2027-01-02T06:30:24Z-SC-B5890",
+    "key": "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3556:83280",
+    "last_candle_t": 1798871400000,
+    "mode": "LIMIT",
+    "model": "LIQ_SWEEP_MSS_FVG",
+    "need": null,
+    "parts": {
+     "data": 2,
+     "htf": 15,
+     "induce": 3,
+     "pd": 4,
+     "rr": 5,
+     "session": 0,
+     "struct": 15,
+     "sweep": 6,
+     "zone": 10
+    },
+    "profile": "SCALP",
+    "reason": "gate:cost",
+    "regime": "TRENDING",
+    "rr": 2.63,
+    "score": 60.0,
+    "session": "Off-hours",
+    "sl": 3553.95,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3569.36,
+    "variant": null
+   },
+   {
+    "cost_r": 0.511,
+    "created_iso": "2027-01-02T06:30:24Z",
+    "created_ms": 1798871424934,
+    "dir": "BUY",
+    "entry": 3558.19,
+    "expires_ms": 1798876824934,
+    "filled": false,
+    "filled_ms": null,
+    "first_monitor_t": 1798871700000,
+    "grade": "C",
+    "id": "SH-2027-01-02T06:30:24Z-SC-Bff29",
+    "key": "SCALP:LIQ_SWEEP_MSS_FVG:BUY:B:3557:83280",
+    "last_candle_t": 1798871400000,
+    "mode": "LIMIT",
+    "model": "LIQ_SWEEP_MSS_FVG",
+    "need": null,
+    "parts": {
+     "data": 2,
+     "htf": 15,
+     "induce": 3,
+     "pd": 4,
+     "rr": 5,
+     "session": 0,
+     "struct": 15,
+     "sweep": 6,
+     "zone": 10
+    },
+    "profile": "SCALP",
+    "reason": "gate:cost",
+    "regime": "TRENDING",
+    "rr": 2.63,
+    "score": 60.0,
+    "session": "Off-hours",
+    "sl": 3553.95,
+    "spread": 0.09999999999990905,
+    "status": "PENDING",
+    "tp": 3569.36,
+    "variant": null
+   }
+  ]
  },
  "telegram": {
   "last_failure": "",
