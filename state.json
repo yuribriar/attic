@@ -369,9 +369,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798905022667,
-  "last_scan_ms": 1798905020387,
-  "runs": 5131
+  "last_ok_ms": 1798905324799,
+  "last_scan_ms": 1798905321797,
+  "runs": 5132
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -5240,13 +5240,13 @@
     "dir": "SELL",
     "entry": 3556.93,
     "expires_ms": 1798918226572,
-    "filled": false,
-    "filled_ms": null,
+    "filled": true,
+    "filled_ms": 1798905000000,
     "first_monitor_t": 1798904100000,
     "grade": "B",
     "id": "SH-2027-01-02T15:30:26Z-ID-S8d12",
     "key": "INTRADAY:SILVER_BULLET:SELL:S:3562:83282",
-    "last_candle_t": 1798904700000,
+    "last_candle_t": 1798905000000,
     "mode": "LIMIT",
     "model": "SILVER_BULLET",
     "need": null,
@@ -5270,7 +5270,7 @@
     "session": "London/NY Overlap",
     "sl": 3565.38,
     "spread": 0.09999999999990905,
-    "status": "PENDING",
+    "status": "OPEN",
     "tp": 3511.9,
     "variant": null
    }
