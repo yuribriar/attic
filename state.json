@@ -369,9 +369,9 @@
   }
  ],
  "scan": {
-  "last_ok_ms": 1798896917257,
-  "last_scan_ms": 1798896915344,
-  "runs": 5104
+  "last_ok_ms": 1798897225184,
+  "last_scan_ms": 1798897223322,
+  "runs": 5105
  },
  "sent_keys": {
   "20261217-0825-SC-Sd168:FILLED": 1797497745201,
@@ -5197,7 +5197,7 @@
     "grade": "B",
     "id": "SH-2027-01-02T12:45:20Z-SC-Bb33c",
     "key": "SCALP:OPTIMAL_TRADE_ENTRY:BUY:B:3554:83281",
-    "last_candle_t": 1798896600000,
+    "last_candle_t": 1798896900000,
     "mode": "LIMIT",
     "model": "OPTIMAL_TRADE_ENTRY",
     "need": null,
